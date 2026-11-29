@@ -1236,3 +1236,23 @@ span.dep-locate { width: 40px; }
 .ship-picture { margin: 0 0 12px; padding: 14px 8px 8px; border-radius: 16px; text-align: center; background: color-mix(in srgb, var(--ship) 14%, var(--surface)); }
 .ship-picture img { display: block; margin: 0 auto 6px; max-width: 100%; height: auto; max-height: 110px; }
 .ship-kinds { flex-wrap: wrap; overflow: visible; }
+
+/* Your bus: the live arrival of the ride you are about to take (Moovit / Google style). */
+.my-bus { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--ok); background: color-mix(in srgb, var(--ok) 11%, transparent); line-height: 1.4; max-width: 100%; }
+.my-bus[role='button'] { cursor: pointer; }
+.my-bus[role='button']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.my-bus.none { color: var(--muted); background: color-mix(in srgb, var(--muted) 10%, transparent); font-weight: 400; }
+.my-bus .live-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); animation: live-ping 1.6s ease-out infinite; }
+@keyframes live-ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+@media (prefers-reduced-motion: reduce) { .my-bus .live-dot { animation: none; } }
+.transit-option .my-bus { grid-column: 1 / -1; justify-self: start; }
+.tnav-banner .my-bus { background: color-mix(in srgb, #ffffff 92%, transparent); color: #0b8043; }
+.tr-step .my-bus { align-self: flex-start; }
+
+/* Menu: the extras (live flights, ships, the game) as tiles, off the map's front. */
+.menu-extras { padding: 4px 4px 12px; border-bottom: 1px solid var(--divider); margin-bottom: 8px; }
+.menu-extras h3 { margin: 4px 4px 10px; font-size: 14px; font-weight: 500; color: var(--text-2); }
+.menu-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.menu-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border: 1px solid var(--divider); border-radius: 16px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.25; text-align: center; }
+.menu-tile:hover { background: var(--bg-2); }
+.menu-tile-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }

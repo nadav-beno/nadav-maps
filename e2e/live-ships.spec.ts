@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { stubNetwork } from './stubs.ts';
 
+/** Live flights, ships and the game live in the menu (the avatar in the search bar), not on the map. */
+async function openFromMenu(page: Page, name: string) {
+  await page.getByRole('button', { name: 'תפריט' }).click();
+  await page.locator('.menu-tile').filter({ hasText: name }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page);
 });
@@ -44,7 +50,7 @@ test('live ships: the boat button shows ships by kind, with a legend and filters
   const bodies: Record<string, unknown>[] = [];
   await stubRelay(page, bodies);
   await page.goto('./?shipsrelay=https://relay.test/ships#11/32.85/34.95');
-  await page.getByRole('button', { name: 'ספינות בזמן אמת' }).click();
+  await openFromMenu(page, 'ספינות בזמן אמת');
   await expect(page.locator('.live-status')).toContainText('5 ספינות במפה', { timeout: 15_000 });
   await expect(page.locator('.live-status')).toContainText('3 בתנועה');
   await expect(page).toHaveURL(/panel=ships/);
@@ -72,7 +78,7 @@ test('live ships: a ship found by name opens its card with destination, flag, tr
   const bodies: Record<string, unknown>[] = [];
   await stubRelay(page, bodies);
   await page.goto('./?shipsrelay=https://relay.test/ships#11/32.85/34.95');
-  await page.getByRole('button', { name: 'ספינות בזמן אמת' }).click();
+  await openFromMenu(page, 'ספינות בזמן אמת');
   await expect(page.locator('.live-status')).toContainText('5 ספינות במפה', { timeout: 15_000 });
   // Find a ship by name and open its card.
   await page.getByRole('textbox', { name: 'חיפוש ספינה' }).fill('zim');
@@ -121,7 +127,7 @@ test('live ships zoomed out to the world: brief rows on the map, the full record
     return r.fulfill({ json: { ships: rows, at: nowS(), live: true, ...(wide ? { brief: true } : {}) }, headers: cors });
   });
   await page.goto('./?shipsrelay=https://relay.test/ships#2/30/20');
-  await page.getByRole('button', { name: 'ספינות בזמן אמת' }).click();
+  await openFromMenu(page, 'ספינות בזמן אמת');
   await expect(page.locator('.live-status')).toContainText('5 ספינות במפה', { timeout: 15_000 });
   await page.getByRole('textbox', { name: 'חיפוש ספינה' }).fill('zim');
   await page.getByRole('button', { name: /ZIM SAMMY/ }).click();

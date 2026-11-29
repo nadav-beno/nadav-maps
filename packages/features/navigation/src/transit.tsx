@@ -7,13 +7,17 @@
 import { batch, signal } from '@preact/signals';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import {
+  applyLiveDeparture,
+  bboxOf,
   distance,
+  nextRideIndex,
   formatClock,
   formatDistance,
   lineLength,
   startTransitNav,
   transitAlertText,
   updateTransitNav,
+  type Departure,
   type LngLat,
   type Place,
   type TransitAlert,
@@ -23,7 +27,13 @@ import {
 } from '@nm/core';
 import {
   back,
+  clearMyBuses,
   currentView,
+  drawMyBuses,
+  ensureMyBusLayers,
+  MyBusLine,
+  watchMyBus,
+  type FetchDepartures,
   EMPTY,
   ensureLayer,
   hideLocationDot,
@@ -52,6 +62,8 @@ interface TransitNav {
   simulate: boolean;
   /** The clock the journey runs on (sped up in the preview). */
   now: number;
+  /** The live arrival of the next ride's bus (undefined: not known yet; null: no live data). */
+  bus?: { leg: number; dep: Departure | null };
 }
 
 export const transitNav = signal<TransitNav | null>(null);
@@ -61,6 +73,51 @@ let unsub: (() => void) | null = null;
 let simTimer: ReturnType<typeof setInterval> | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
 let voiceOn: () => boolean = () => true;
+let fetchDepartures: FetchDepartures | null = null;
+
+// --- your bus: the next ride's vehicle, live, until you are on it ---
+
+let busWatch: { leg: number; stop: () => void } | null = null;
+
+function stopBusWatch() {
+  busWatch?.stop();
+  busWatch = null;
+  if (map) clearMyBuses(map, 'tnav-bus');
+}
+
+/** Watch the bus of the next ride while walking to it or waiting for it; stop once aboard. */
+function syncBusWatch(s: TransitNav) {
+  const idx = s.state.phase === 'ride' || s.state.phase === 'arrived' ? -1 : nextRideIndex(s.it, s.state.leg);
+  if (busWatch?.leg === idx) return;
+  stopBusWatch();
+  if (idx < 0 || s.simulate || !fetchDepartures) return;
+  const leg = s.it.legs[idx];
+  busWatch = {
+    leg: idx,
+    stop: watchMyBus(leg, fetchDepartures, (dep) => {
+      const cur = transitNav.peek();
+      if (!cur || busWatch?.leg !== idx) return;
+      // The live time re-times the ride, so "leave now" and "bus in 2 min" follow the real bus.
+      const it = dep ? applyLiveDeparture(cur.it, idx, dep) : cur.it;
+      const next = { ...cur, it, bus: { leg: idx, dep } };
+      transitNav.value = next;
+      if (dep) drawMyBuses(map, 'tnav-bus', [{ leg: it.legs[idx], dep }]);
+      else clearMyBuses(map, 'tnav-bus');
+      const p = here(next);
+      // Recount the minutes from the new time now, and move the frame around you, the stop and
+      // the bus. The first time, frame again once the start's fly-in is over (it would cut it short).
+      if (p) onPosition(p, Date.now());
+      if (p && dep?.vehicle) {
+        if (cur.bus === undefined)
+          setTimeout(() => {
+            const c = transitNav.peek();
+            const q = c && here(c);
+            if (c && q) camera(c, q, 700, true);
+          }, 1400);
+      }
+    }),
+  };
+}
 
 function speak(text: string) {
   const s = transitNav.peek();
@@ -116,6 +173,7 @@ function onPosition(pos: LngLat, now: number) {
   const { state, alerts } = updateTransitNav(s.it, s.state, pos, now);
   const next = raise(alerts, { ...s, state, now });
   transitNav.value = next;
+  syncBusWatch(next);
   draw(next, pos);
   camera(next, pos);
 }
@@ -150,15 +208,35 @@ function draw(s: TransitNav | null, pos?: LngLat) {
 }
 
 let lastCam: { pos: LngLat; zoom: number } | null = null;
+/** The last frame around you, the stop and your bus, so it moves only when one of them does. */
+let busFrame = '';
+/** Room for the banner on top and the card at the bottom. */
+const NAV_PADDING = { top: 200, bottom: 240, left: 0, right: 0 };
 
 function camera(s: TransitNav, pos: LngLat, duration = 800, force = false) {
   if (!following.peek()) return;
   // On foot close in; on a ride further out, so the stop to get off at comes into view early.
+  const bus = s.bus?.dep?.vehicle;
+  const rideLeg = s.bus ? s.it.legs[s.bus.leg] : undefined;
+  if (bus && rideLeg && s.state.phase !== 'ride') {
+    // Waiting for (or walking to) the bus: keep you, the stop and the bus in view, like Moovit.
+    const b = bboxOf([pos, [rideLeg.from.lng, rideLeg.from.lat], [bus.lng, bus.lat]]);
+    const key = b.map((x) => x.toFixed(4)).join();
+    if (!force && busFrame === key) return;
+    busFrame = key;
+    lastCam = null;
+    // The map already keeps room for the banner and the bottom card (its padding); fitBounds
+    // would add its own padding on top of that and give up on a phone.
+    const cam = map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 48, maxZoom: 17 });
+    if (cam) map.easeTo({ ...cam, bearing: 0, pitch: 0, duration });
+    return;
+  }
+  busFrame = '';
   const zoom = s.state.phase === 'ride' ? (s.state.toEndM < 1200 ? 15.5 : 14) : 17;
   // Only when the view would change visibly: a map that never stops animating starves slow phones.
   if (!force && lastCam && lastCam.zoom === zoom && distance(lastCam.pos, pos) < (zoom >= 17 ? 15 : 60)) return;
   lastCam = { pos, zoom };
-  const opts = { center: pos, zoom, pitch: 0, bearing: 0, padding: { top: 200, bottom: 240, left: 0, right: 0 } };
+  const opts = { center: pos, zoom, pitch: 0, bearing: 0, padding: NAV_PADDING };
   // The sped-up preview jumps instead of easing: at 4 steps a second the animations never end.
   if (s.simulate && !force) map.jumpTo(opts);
   else map.easeTo({ ...opts, duration });
@@ -249,6 +327,7 @@ function start(it: TransitItinerary, destination: Place | null, simulate: boolea
     return;
   }
   requestLocation();
+  syncBusWatch(s);
   unsub = userLocation.subscribe((u) => {
     if (u) onPosition([u.lng, u.lat], Date.now());
   });
@@ -269,6 +348,7 @@ export function stopTransitNav() {
   if (clockTimer) clearInterval(clockTimer);
   simTimer = clockTimer = null;
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
+  stopBusWatch();
   batch(() => {
     transitNav.value = null;
     immersive.value = false;
@@ -330,6 +410,7 @@ function Banner({ s }: { s: TransitNav }) {
               {late ? ' · כדאי למהר' : ''}
             </div>
           )}
+          {ride && s.bus && s.it.legs[s.bus.leg] === ride && <MyBusLine leg={ride} dep={s.bus.dep} now={s.now} onShow={s.bus.dep?.vehicle ? recenter : undefined} />}
         </div>
       </div>
     );
@@ -351,6 +432,7 @@ function Banner({ s }: { s: TransitNav }) {
             {leg.from.track ? ` · רציף ${leg.from.track}` : ''} · {formatClock(leg.start, region.value.timeZone)}
             {leg.realtime ? ' · זמן אמת' : ''}
           </div>
+          {s.bus && s.bus.leg === st.leg && <MyBusLine leg={leg} dep={s.bus.dep} now={s.now} onShow={s.bus.dep?.vehicle ? recenter : undefined} />}
         </div>
       </div>
     );
@@ -454,9 +536,10 @@ function TransitNavView({ view }: ViewProps<{ itinerary: TransitItinerary; desti
   return null;
 }
 
-export function setupTransitNav(ctx: FeatureContext, opts: { voice: () => boolean }) {
+export function setupTransitNav(ctx: FeatureContext, opts: { voice: () => boolean; departures?: FetchDepartures }) {
   map = ctx.map;
   voiceOn = opts.voice;
+  fetchDepartures = opts.departures ?? null;
   ctx.registerView('transit-nav', TransitNavView);
   ctx.registerSlot('overlay', TransitOverlay, 11);
   ctx.onStyle((m) => {
@@ -470,6 +553,7 @@ export function setupTransitNav(ctx: FeatureContext, opts: { voice: () => boolea
     ensureLayer(m, { id: 'tnav-stops', type: 'circle', source: 'tnav-stops', paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-color': '#202124', 'circle-stroke-width': 2.5 } });
     ensureLayer(m, { id: 'tnav-stops-label', type: 'symbol', source: 'tnav-stops', layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-offset': [0, 1.3], 'text-anchor': 'top' }, paint: { 'text-color': '#202124', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } });
     ensureLayer(m, { id: 'tnav-me', type: 'circle', source: 'tnav-me', paint: { 'circle-radius': 9, 'circle-color': '#1a73e8', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
+    ensureMyBusLayers(m, 'tnav-bus');
     const s = transitNav.peek();
     if (s) draw(s, here(s) ?? undefined);
   });

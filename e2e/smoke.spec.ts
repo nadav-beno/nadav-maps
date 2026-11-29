@@ -4,6 +4,12 @@ import { encodePlusCode } from '../packages/core/src/plus-code.ts';
 import { adsbAreaResponse, adsbResponse, fakeGps, FLIGHT_FIXES, openskyResponse, routesetResponse, traceResponse, worldResponse } from './flight-fixture.ts';
 import { TAKEOUT_DAY, TAKEOUT_FIXTURE } from './timeline-fixture.ts';
 
+/** Live flights, ships and the game live in the menu (the avatar in the search bar), not on the map. */
+async function openFromMenu(page: Page, name: string) {
+  await page.getByRole('button', { name: 'תפריט' }).click();
+  await page.locator('.menu-tile').filter({ hasText: name }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page);
 });
@@ -396,7 +402,7 @@ test('map buttons are never hidden behind "my location" when the sheet is half o
   await page.goto('./#15/32.08/34.78');
   await page.getByRole('button', { name: 'בתי קפה' }).click();
   await expect(page.locator('.list').getByText('קפה לנדוור')).toBeVisible();
-  const game = page.getByRole('button', { name: 'מצב משחק: שומרי השמיים' });
+  const game = page.getByRole('button', { name: 'שכבות' });
   // The button itself is what a tap in its middle lands on.
   await expect
     .poll(() =>
@@ -407,7 +413,7 @@ test('map buttons are never hidden behind "my location" when the sheet is half o
     )
     .toBe(true);
   await game.click();
-  await expect(page.getByRole('button', { name: 'התחל משמרת' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'סוג מפה' })).toBeVisible();
 });
 
 test('"open now" filter keeps open places and says how many had no hours', async ({ page }) => {
@@ -720,9 +726,10 @@ test('live flights: planes around the map close up, a plane card, and the whole 
     asked.push(r.request().url());
     return r.fulfill({ json: openskyResponse(Math.floor(Date.now() / 1000)), headers: cors });
   });
-  // One tap on the round map button, from the home screen.
+  // From the menu (the map's front is for navigation); no flights button on the map until then.
   await page.goto('./#9/32.05/34.75');
-  await page.getByRole('button', { name: 'טיסות בזמן אמת' }).click();
+  await expect(page.locator('.map-controls').getByRole('button', { name: 'טיסות בזמן אמת' })).toHaveCount(0);
+  await openFromMenu(page, 'טיסות בזמן אמת');
   await expect(page).toHaveURL(/panel=flights/);
   await expect(page.getByRole('heading', { name: 'טיסות בעולם' })).toBeVisible();
   await expect(page.getByLabel('צבע המטוס לפי גובה')).toBeVisible();

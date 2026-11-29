@@ -2,7 +2,7 @@ import { currentView, defineFeature, open } from '@nm/core/app';
 import { flyToPerson, setupMap } from './map.ts';
 import { pendingInvite, personById, setAlertTap, startPublishing, startSync } from './store.ts';
 import {
-  ADD_VIEW, AddPersonView, INVITE_VIEW, InviteView, ME_VIEW, MeView, openPeople, openPerson, PEOPLE_VIEW, PeopleButton, PeopleView,
+  ADD_VIEW, AddPersonView, INVITE_VIEW, InviteView, ME_VIEW, MeView, openPeople, openPerson, PEOPLE_VIEW, PeopleView,
   PERSON_VIEW, PersonView,
 } from './views.tsx';
 import './people.css';
@@ -26,8 +26,7 @@ export default defineFeature({
     ctx.registerView(ME_VIEW, MeView, { hideTop: true });
     ctx.registerTab({ id: 'people', label: 'אנשים', icon: 'group', order: 5, view: PEOPLE_VIEW });
     ctx.registerMenuItem({ id: 'people', label: 'שיתוף מיקום עם חברים', icon: 'share_location', order: 12, run: () => openPeople(currentView.peek().kind === 'menu') });
-    // On the map, under the ships button.
-    ctx.registerSlot('controls', PeopleButton, 7);
+    // The bottom tab and the menu open it; no extra button over the map.
     // Tapping a friend's bubble opens their card and brings them into view.
     setupMap(ctx, (id) => {
       openPerson(id);
