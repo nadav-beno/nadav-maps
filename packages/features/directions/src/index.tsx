@@ -1,4 +1,4 @@
-import { batch, computed, signal, useSignal } from '@preact/signals';
+import { batch, computed, effect, signal, useSignal } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import {
@@ -9,12 +9,14 @@ import {
   formatDistance,
   formatDuration,
   maneuverIcon,
+  type Departure,
   type DirectionsMode,
   type LngLat,
   type Place,
   type Route,
   type RouteTag,
   type TransitItinerary,
+  type TransitLeg,
   type TravelMode,
   regionAt,
   trafficProvider,
@@ -25,6 +27,12 @@ import {
   currentView,
   defineFeature,
   cssVar,
+  clearMyBuses,
+  drawMyBuses,
+  ensureMyBusLayers,
+  MyBusLine,
+  sheet,
+  watchMyBus,
   ensureLayer,
   EMPTY,
   elevationProfile,
@@ -37,6 +45,7 @@ import {
   SendToPhone,
   type ElevationProfile,
   load,
+  locationError,
   PlaceBadge,
   open,
   providers,
@@ -49,7 +58,7 @@ import {
   userLocation,
   type ViewProps,
 } from '@nm/core/app';
-import { categoryLabel, getDirections, reverseGeocode, searchNearby, searchPlaces, tools, trafficTravelTime, transitDirections } from '@nm/tools';
+import { categoryLabel, getDirections, reverseGeocode, searchNearby, searchPlaces, tools, trafficTravelTime, transitDeparturesTool, transitDirections } from '@nm/tools';
 
 type Endpoint = { kind: 'me' } | { kind: 'place'; place: Place } | null;
 
@@ -91,6 +100,80 @@ function avoidFor(m: TravelMode) {
   };
 }
 const transitPrefs = () => ({ wheelchair: wheelchair.value, fewerTransfers: fewerTransfers.value, lessWalking: lessWalking.value });
+/**
+ * The transit plan request, the same for the mode tab's time and the list, so switching to
+ * transit is answered from the client's cache at once. GPS points are rounded to ~10 m: a
+ * position that wobbles a few metres would otherwise miss the cache every time.
+ */
+const round = ([lng, lat]: LngLat): LngLat => [Math.round(lng * 1e4) / 1e4, Math.round(lat * 1e4) / 1e4];
+const transitRequest = (a: LngLat, b: LngLat) => ({ from: round(a), to: round(b), ...whenIso(), ...transitPrefs() });
+
+// --- your bus: live arrivals for the first ride of the options shown ---
+
+/** A ride's identity across refreshes: line, boarding stop and planned time. */
+const rideKey = (l: TransitLeg) => `${l.line}|${l.from.lng.toFixed(5)},${l.from.lat.toFixed(5)}|${l.scheduledStart}`;
+/** Live arrival per ride key: undefined = not asked yet, null = the feed has nothing for it. */
+const myBuses = signal<Map<string, Departure | null>>(new Map());
+const fetchDepartures = (at: LngLat, signal: AbortSignal) => tools().call(transitDeparturesTool, { near: at, radius: 100, limit: 30 }, { signal, cache: false });
+const watchers = new Map<string, () => void>();
+
+/** The first ride of each of the first options, when leaving now (live data only helps then). */
+function ridesToWatch(): TransitLeg[] {
+  if (currentView.value.kind !== 'directions' || mode.value !== 'transit' || when.value.kind !== 'now') return [];
+  const out = new Map<string, TransitLeg>();
+  for (const it of itineraries.value.slice(0, 4)) {
+    const l = it.legs.find((x) => x.kind === 'ride');
+    if (l?.line && Date.parse(l.start) - Date.now() < 60 * 60_000) out.set(rideKey(l), l);
+  }
+  return [...out.values()];
+}
+
+/** Started from setup, once the map exists. */
+function setupMyBus() {
+  effect(() => {
+    const want = new Map(ridesToWatch().map((l) => [rideKey(l), l]));
+    for (const [k, stop] of watchers) {
+      if (want.has(k)) continue;
+      stop();
+      watchers.delete(k);
+    }
+    for (const [k, l] of want) {
+      if (watchers.has(k)) continue;
+      watchers.set(
+        k,
+        watchMyBus(l, fetchDepartures, (d) => {
+          myBuses.value = new Map(myBuses.peek()).set(k, d);
+        }),
+      );
+    }
+  });
+
+  /** The chosen option's bus on the map. */
+  effect(() => {
+    const it = currentView.value.kind === 'directions' && mode.value === 'transit' ? itineraries.value[active.value] : undefined;
+    const b = myBusOf(it);
+    if (b?.dep) drawMyBuses(map, 'dir-bus', [{ leg: b.leg, dep: b.dep }]);
+    else clearMyBuses(map, 'dir-bus');
+  });
+}
+
+/** The live arrival for an option's first ride (undefined while not known). */
+function myBusOf(it: TransitItinerary | undefined): { leg: TransitLeg; dep: Departure | null | undefined } | null {
+  const l = it?.legs.find((x) => x.kind === 'ride');
+  return l ? { leg: l, dep: myBuses.value.get(rideKey(l)) } : null;
+}
+
+/** Frame the bus and the stop it is heading for. */
+function showMyBus(leg: TransitLeg, d: Departure) {
+  if (!d.vehicle) return;
+  const pts: LngLat[] = [[d.vehicle.lng, d.vehicle.lat], [leg.from.lng, leg.from.lat]];
+  const u = userLocation.peek();
+  if (u) pts.push([u.lng, u.lat]);
+  const b = bboxOf(pts);
+  if (sheet.peek() === 'full') sheet.value = 'half';
+  // The map's own padding already keeps clear of the sheet; this is only a margin around them.
+  map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 56, maxZoom: 16, duration: 700 });
+}
 
 /** Routes planned lately, for the home screen (not kept in incognito). */
 interface RecentRoute {
@@ -199,7 +282,7 @@ async function compute() {
   });
   try {
     if (m === 'transit') {
-      const its = await tools().call(transitDirections, { from: a, to: b, ...whenIso(), ...transitPrefs() });
+      const its = await tools().call(transitDirections, transitRequest(a, b));
       if (seq !== requestSeq) return;
       batch(() => {
         itineraries.value = its;
@@ -235,7 +318,7 @@ async function compute() {
     for (const other of MODES.map((x) => x.id).filter((x) => x !== m)) {
       const p =
         other === 'transit'
-          ? tools().call(transitDirections, { from: a, to: b, maxItineraries: 1, ...whenIso(), ...transitPrefs() }).then((r) => r[0]?.durationS)
+          ? tools().call(transitDirections, transitRequest(a, b)).then((r) => r[0]?.durationS)
           : tools().call(getDirections, { waypoints: [a, ...viaCoords(), b], mode: other, alternatives: 0, includeGeometry: false, ...avoidFor(other) }).then((r) => r[0]?.durationS);
       p.then((t) => {
         if (seq === requestSeq && t !== undefined) modeTimes.value = { ...modeTimes.value, [other]: t };
@@ -387,11 +470,20 @@ function PointInput({ label, value, onChange, autoFocus }: { label: string; valu
         onFocus={(e) => {
           focused.value = true;
           (e.target as HTMLInputElement).select();
+          // On a phone the suggestions need the room: open the sheet all the way while typing.
+          if (!matchMedia('(min-width: 768px)').matches && sheet.peek() !== 'full') sheet.value = 'full';
         }}
         onBlur={() => setTimeout(() => (focused.value = false), 150)}
         onInput={(e) => onInput((e.target as HTMLInputElement).value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && sugg.value[0]) choose({ kind: 'place', place: sugg.value[0] });
+          // Escape drops the edit and keeps the point as it was.
+          if (e.key === 'Escape') {
+            text.value = null;
+            sugg.value = [];
+            focused.value = false;
+            ref.current?.blur();
+          }
         }}
       />
       {focused.value && (
@@ -532,6 +624,7 @@ function NoServiceNote({ its }: { its: TransitItinerary[] }) {
 function TransitOption({ it, i, onDetails }: { it: TransitItinerary; i: number; onDetails: () => void }) {
   const firstRide = it.legs.find((l) => l.kind === 'ride');
   const wait = waitS(it);
+  const bus = myBusOf(it);
   const sub = [
     firstRide ? `יציאה ב-${clock(firstRide.start)} מ${firstRide.from.name}` : 'הליכה בלבד',
     it.walkM > 0 ? `הליכה ${formatDistance(it.walkM, units.value)}` : '',
@@ -563,6 +656,17 @@ function TransitOption({ it, i, onDetails }: { it: TransitItinerary; i: number; 
         {sub.join(' · ')}
       </span>
       {when.value.kind === 'now' && wait >= 20 * 60 && <span class="tr-wait small">יוצא בעוד {formatDuration(wait)}</span>}
+      {bus && bus.dep !== undefined && (
+        <MyBusLine
+          leg={bus.leg}
+          dep={bus.dep}
+          onShow={() => {
+            active.value = i;
+            drawRoutes();
+            if (bus.dep) showMyBus(bus.leg, bus.dep);
+          }}
+        />
+      )}
     </button>
   );
 }
@@ -599,6 +703,7 @@ function TransitSteps({ it }: { it: TransitItinerary }) {
                 {[l.stops ? (l.stops === 1 ? 'תחנה אחת' : `${l.stops} תחנות`) : '', formatDuration((new Date(l.end).getTime() - new Date(l.start).getTime()) / 1000), l.agency].filter(Boolean).join(' · ')}
                 {l.realtime && <span class="live"> · בזמן אמת</span>}
               </span>
+              {myBuses.value.get(rideKey(l)) !== undefined && <MyBusLine leg={l} dep={myBuses.value.get(rideKey(l))} onShow={() => showMyBus(l, myBuses.value.get(rideKey(l))!)} />}
               <span class="tr-stop">
                 <strong>{clock(l.end)}</strong> {l.to.name}
               </span>
@@ -1046,7 +1151,18 @@ function DirectionsView(_: ViewProps) {
         {showOptions.value && <RouteOptions m={mode.value} />}
       </div>
 
-      {from.value?.kind === 'me' && !haveLocation.value && <p class="muted small">ממתין למיקום שלך…</p>}
+      {from.value?.kind === 'me' && !haveLocation.value &&
+        (locationError.value === 'denied' || locationError.value === 'unavailable' ? (
+          // Without a position "my location" never comes: say so, and offer to type a start.
+          <p class="note warn small" role="status">
+            <Icon name="location_disabled" size={16} /> אין גישה למיקום שלך, אז אי אפשר לצאת מ״המיקום שלי״.{' '}
+            <button class="link-like small" onClick={() => document.querySelector<HTMLInputElement>('.endpoint-fields input')?.focus()}>
+              בחירת נקודת מוצא
+            </button>
+          </p>
+        ) : (
+          <p class="muted small">ממתין למיקום שלך…</p>
+        ))}
       {loading.value && (
         <ul class="route-options skeleton-list" role="progressbar" aria-label="מחשב מסלול">
           {[0, 1].map((i) => (
@@ -1130,6 +1246,9 @@ function DirectionsView(_: ViewProps) {
         />
       )}
 
+      {/* Steps sit above the start bar: it sticks to the bottom only while it is below them. */}
+      {r && showSteps.value && <Steps route={r} />}
+      {it && showSteps.value && <TransitSteps it={it} />}
       {(r || it) && (
         <div class="route-actions">
           {r &&
@@ -1185,8 +1304,6 @@ function DirectionsView(_: ViewProps) {
           onClose={() => (phoneOpen.value = false)}
         />
       )}
-      {r && showSteps.value && <Steps route={r} />}
-      {it && showSteps.value && <TransitSteps it={it} />}
       {transit && its.length > 0 && <p class="muted tiny">לוחות זמנים וזמני אמת: Transitous ומשרד התחבורה. כדאי לוודא בתחנה.</p>}
       {(mode.value === 'walk' || mode.value === 'bike') && r && <p class="muted small">מסלולי הליכה ואופניים בשלב ניסיוני. שימו לב לשילוט בדרך.</p>}
       {dest && (r || it) && <AroundDestination dest={dest} />}
@@ -1228,6 +1345,7 @@ export default defineFeature({
   setup(ctx) {
     map = ctx.map;
     ctx.registerView('directions', DirectionsView, { hideTop: true });
+    setupMyBus();
     ctx.registerFab({ id: 'directions', order: 1, Component: DirectionsFab });
     ctx.registerHomeSection({ id: 'recent-routes', order: 20, Component: RecentRoutes });
 
@@ -1260,6 +1378,7 @@ export default defineFeature({
           'circle-stroke-width': 3,
         },
       }, null);
+      ensureMyBusLayers(m, 'dir-bus');
       drawRoutes();
     });
 

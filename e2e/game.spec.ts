@@ -2,6 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { stubNetwork } from './stubs.ts';
 import { adsbAreaResponse } from './flight-fixture.ts';
 
+/** Live flights, ships and the game live in the menu (the avatar in the search bar), not on the map. */
+async function openFromMenu(page: Page, name: string) {
+  await page.getByRole('button', { name: 'תפריט' }).click();
+  await page.locator('.menu-tile').filter({ hasText: name }).click();
+}
+
 /**
  * "שומרי השמיים" (game mode): opening it, the captain's tutorial, a wave, losing, pausing and
  * leaving. Taps go where the game says an invader will be (window.nmGame is the test hook).
@@ -63,7 +69,7 @@ async function shot(page: Page, name: string) {
 test('game mode: tutorial, a wave, losing, pausing and leaving', async ({ page }) => {
   test.setTimeout(SLOW);
   await page.goto('./#9/32.0/34.8');
-  await page.getByRole('button', { name: 'מצב משחק: שומרי השמיים' }).click();
+  await openFromMenu(page, 'שומרי השמיים');
   await expect(page).not.toHaveURL(/panel=game/);
   await expect(page.getByRole('heading', { name: 'שומרי השמיים' })).toBeVisible();
   await expect(page.getByText('משחק דמיוני.').first()).toBeVisible();
@@ -158,7 +164,9 @@ test('game mode: tutorial, a wave, losing, pausing and leaving', async ({ page }
   // Leaving gives the map back.
   await page.getByRole('button', { name: 'חזרה למפה' }).click();
   await expect(page).not.toHaveURL(/panel=game/);
-  await expect(page.getByRole('button', { name: 'מצב משחק: שומרי השמיים' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'שכבות' })).toBeVisible();
+  // The game is not on the map's front.
+  await expect(page.locator('.map-controls').getByRole('button', { name: /משחק|שומרי השמיים/ })).toHaveCount(0);
 });
 
 test('game mode: never opens on its own, even from an old link; a clean wave ends with an upgrade choice', async ({ page }) => {
@@ -173,7 +181,7 @@ test('game mode: never opens on its own, even from an old link; a clean wave end
   await expect(page.getByRole('button', { name: 'שכבות' })).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(page.getByRole('heading', { name: 'שומרי השמיים' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'מצב משחק: שומרי השמיים' }).click();
+  await openFromMenu(page, 'שומרי השמיים');
   await page.getByRole('button', { name: 'התחל משמרת' }).click();
   await expect(page.locator('.g-banner')).toContainText('גל 1');
   // Shoot everything in wave 1, with shock waves (the space bar) for whatever gets close.

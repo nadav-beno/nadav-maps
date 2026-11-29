@@ -45,7 +45,7 @@ import {
   userLocation,
   type ViewProps,
 } from '@nm/core/app';
-import { getDirections, placeDetails, routeGuidance, searchAlongRoute, searchNearby, spokenInstruction, tools, type AlongPlace } from '@nm/tools';
+import { getDirections, placeDetails, routeGuidance, searchAlongRoute, searchNearby, spokenInstruction, tools, transitDeparturesTool, type AlongPlace } from '@nm/tools';
 import { cumulative, progressOn, promptDue, PROMPTS, type Progress } from './engine.ts';
 import { setupTransitNav } from './transit.tsx';
 
@@ -994,7 +994,10 @@ export default defineFeature({
     map = ctx.map;
     ctx.registerView('navigate', NavigateView);
     ctx.registerView('nav-settings', NavSettingsView);
-    setupTransitNav(ctx, { voice: () => settings.peek().voice });
+    setupTransitNav(ctx, {
+      voice: () => settings.peek().voice,
+      departures: (at, signal) => tools().call(transitDeparturesTool, { near: at, radius: 100, limit: 30 }, { signal, cache: false }),
+    });
     ctx.registerSlot('overlay', Overlay, 10);
     ctx.registerMenuItem({ id: 'nav-settings', label: 'הגדרות ניווט', icon: 'navigation', order: 55, run: () => open({ kind: 'nav-settings' }) });
     ctx.registerHomeSection({ id: 'parking', order: 5, Component: ParkingCard });

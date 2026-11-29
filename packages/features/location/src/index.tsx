@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { circle, formatDistance, plausibleFix, type Fix } from '@nm/core';
-import { backgroundLocation, cssVar, defineFeature, ensureLayer, EMPTY, hideLocationDot, Icon, immersive, isNativeApp, load, locationRequests, open, openAppSettings, save, setGeoJSON, toast, units, userLocation } from '@nm/core/app';
+import { backgroundLocation, cssVar, defineFeature, ensureLayer, EMPTY, hideLocationDot, Icon, immersive, isNativeApp, load, locationError, locationRequests, open, openAppSettings, save, setGeoJSON, toast, units, userLocation } from '@nm/core/app';
 import { PermissionsView } from './permissions.tsx';
 
 /**
@@ -13,6 +13,8 @@ import { PermissionsView } from './permissions.tsx';
 export type LocState = 'off' | 'locating' | 'shown' | 'follow' | 'compass' | 'error';
 export const locState = signal<LocState>('off');
 const errorKind = signal<'denied' | 'unavailable' | 'timeout' | null>(null);
+// Shared, so other screens (directions from "my location") can tell why no position comes.
+errorKind.subscribe((v) => (locationError.value = v));
 /** GPS jamming/spoofing suspected: fixes jump impossibly far, so we keep the last good one. */
 const gpsSuspect = signal(false);
 /** Asking before the browser's own permission prompt, so people know why (once). */

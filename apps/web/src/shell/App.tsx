@@ -18,6 +18,8 @@ function Home() {
 }
 
 function Menu() {
+  // Live flights, ships and the game: fun, but not navigation, so they wait here, off the map.
+  const extras = menuItems.value.filter((m) => m.group === 'extras');
   return (
     <div class="view">
       <header class="view-header">
@@ -35,8 +37,23 @@ function Menu() {
           <div class="muted small">בלי חשבון: הכול נשמר במכשיר שלך</div>
         </div>
       </div>
+      {extras.length > 0 && (
+        <section class="menu-extras" aria-labelledby="menu-extras-h">
+          <h3 id="menu-extras-h">עוד במפות נדב</h3>
+          <div class="menu-tiles">
+            {extras.map((m) => (
+              <button key={m.id} class="menu-tile" onClick={m.run}>
+                <span class="menu-tile-icon">
+                  <Icon name={m.icon} size={26} />
+                </span>
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <ul class="menu-list">
-        {menuItems.value.map((m) => (
+        {menuItems.value.filter((m) => !m.group).map((m) => (
           <li key={m.id}>
             <button class="menu-item" onClick={m.run}>
               <span class="menu-icon">

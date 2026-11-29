@@ -33,6 +33,11 @@ export interface MenuItem {
   icon: string;
   order: number;
   run: () => void;
+  /**
+   * 'extras': not part of getting around (live flights, ships, the game). They live only here,
+   * as tiles under the main list, so the map itself stays a navigation app.
+   */
+  group?: 'extras';
 }
 
 export interface HomeSection {

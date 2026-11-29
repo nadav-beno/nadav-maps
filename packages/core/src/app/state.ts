@@ -82,6 +82,8 @@ export const hideLocationDot = signal(false);
 
 /** Bumped when a feature needs the user's location; the location feature starts GPS. */
 export const locationRequests = signal(0);
+/** Why the last location request failed (set by the location feature), so screens can say so. */
+export const locationError = signal<'denied' | 'unavailable' | 'timeout' | null>(null);
 
 /**
  * Offline world map (bundled countries and cities). The shell sets `basemapOffline` when the

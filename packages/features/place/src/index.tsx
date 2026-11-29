@@ -249,26 +249,6 @@ function PlaceView({ view }: ViewProps<{ place: Place }>) {
 
   return (
     <article class="view place">
-      {photos.length > 0 && (
-        <div class="photo-strip">
-          {photos.map((src) => {
-            const i = commons.findIndex((x) => x.thumbUrl === src);
-            return i >= 0 ? (
-              <button key={src} class="photo-btn" aria-label="תמונות" onClick={() => openGallery(p.name, commons, i)}>
-                <img src={src} alt="" loading="lazy" referrerpolicy="no-referrer" onError={(e) => ((e.target as HTMLElement).style.display = 'none')} />
-              </button>
-            ) : (
-              <img key={src} src={src} alt="" loading="lazy" referrerpolicy="no-referrer" onError={(e) => ((e.target as HTMLElement).style.display = 'none')} />
-            );
-          })}
-          {commons.length > 0 && (
-            <button class="photo-more" onClick={() => openGallery(p.name, commons)}>
-              <Icon name="photo_library" size={22} />
-              {commons.length} תמונות
-            </button>
-          )}
-        </div>
-      )}
       <div class="place-head">
         <div class="place-names">
           <h2 class="place-title">{p.name}</h2>
@@ -345,6 +325,27 @@ function PlaceView({ view }: ViewProps<{ place: Place }>) {
       </div>
       {nearbyOpen.value && <NearbyChips p={p} />}
       {phoneOpen.value && <SendToPhone title={p.name} url={shareUrl(p)} onClose={() => (phoneOpen.value = false)} />}
+      {/* Photos under the name and the buttons (Google's phone card): a half-open sheet shows what to do first. */}
+      {photos.length > 0 && (
+        <div class="photo-strip">
+          {photos.map((src) => {
+            const i = commons.findIndex((x) => x.thumbUrl === src);
+            return i >= 0 ? (
+              <button key={src} class="photo-btn" aria-label="תמונות" onClick={() => openGallery(p.name, commons, i)}>
+                <img src={src} alt="" loading="lazy" referrerpolicy="no-referrer" onError={(e) => ((e.target as HTMLElement).style.display = 'none')} />
+              </button>
+            ) : (
+              <img key={src} src={src} alt="" loading="lazy" referrerpolicy="no-referrer" onError={(e) => ((e.target as HTMLElement).style.display = 'none')} />
+            );
+          })}
+          {commons.length > 0 && (
+            <button class="photo-more" onClick={() => openGallery(p.name, commons)}>
+              <Icon name="photo_library" size={22} />
+              {commons.length} תמונות
+            </button>
+          )}
+        </div>
+      )}
 
       {about ? (
         <Attributes groups={groups} />
