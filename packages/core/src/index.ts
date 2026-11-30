@@ -34,3 +34,4 @@ export * from './ais.ts';
 export * from './people.ts';
 export * from './my-bus.ts';
 export * from './compass.ts';
+export * from './road-alerts.ts';

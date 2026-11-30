@@ -321,3 +321,15 @@ Not a third-party source: our Supabase project (`nadav-maps`) holds it, under ou
 - **Who can read it:** clients have no table rights at all (RLS on, no policies, `revoke all`). Every call is a `security definer` function in `supabase/migrations/20261116000000_people.sql` that acts as `auth.uid()` and returns a position only to a viewer with an active share.
 - **Limits:** the free Supabase tier (500 MB database, 50,000 monthly active users for Auth). Each open app calls `people_snapshot` every 10 s (30 s in the background, 60 s hidden) and `people_publish` at most every 8 s, usually once a minute.
 - **iPhone:** a web app can't read the location in the background, so friends see "updated X ago" while the app is closed. Background sharing needs a native app (Capacitor + an Apple Developer account).
+
+## Road alerts: cameras, police, hazards ahead (navigation)
+
+What a driver is warned about on the route ahead, Waze style (`road_alerts` tool, UI in `packages/features/navigation/src/alerts.tsx`). Three sources, all free:
+
+- **Enforcement cameras from OpenStreetMap** (ODbL): `highway=speed_camera` nodes and `type=enforcement` relations (`maxspeed`, `traffic_signals`, `average_speed` with `from`/`to`), built weekly into `data/<region>/cameras.json` by `scripts/geodata/cameras.ts` (step in `build-all.sh`). Only as complete as OSM is; drivers can report a missing fixed camera, which stays a year. There is no current official open list of camera locations in Israel (the Standards Institute published 64 in 2013).
+- **Drivers' reports, our own** (`supabase/migrations/20261130000000_road_reports.sql`): police, mobile cameras, accidents, hazards, stopped vehicles, closures, speed cameras. Reading is open with the publishable key (`road_reports_in`, boxes up to 3°); reporting and "still there?" votes need the anonymous sign-in (its own account, `roads:session`), 20 reports an hour per driver. A report lasts 1 h (police, cameras, stopped vehicles) to 12 h (closures); a "yes" renews it, two more "no" than "yes" hides it. We keep only the reported point and the reporter's anonymous id (for the rate limit), and delete rows a day after they expire. Same free tier as People; the app reads once per route and every 2 minutes while driving.
+- **Official incidents** from HERE (Israel) or TomTom, through the existing `traffic_incidents` code, only when a key is set: accidents, closures, road works, broken-down vehicles, dangerous conditions. No police.
+
+**What we don't use and why:** Waze has no public API for its alerts; Waze for Cities shares data only with government partners; reading the Waze live map is against Waze's terms. Google exposes none of this. So live police reports come only from our own drivers.
+
+**Law:** we found no Israeli ban on apps warning about cameras or police (Waze does it in Israel). Some countries ban it (Switzerland; Germany forbids drivers to use it; France allows only a vague "danger zone"). The app does not switch it off by country: it is the owner's personal app, his choice (2026-11-30). Revisit before any public launch abroad.

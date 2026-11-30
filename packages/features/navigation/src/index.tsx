@@ -49,6 +49,7 @@ import {
 import { getDirections, placeDetails, routeGuidance, searchAlongRoute, searchNearby, spokenInstruction, tools, transitDeparturesTool, type AlongPlace } from '@nm/tools';
 import { cumulative, progressOn, promptDue, PROMPTS, type Progress } from './engine.ts';
 import { setupTransitNav } from './transit.tsx';
+import { addAlertLayers, AlertCard, alertsForRoute, alertsProgress, AlertSettingsFields, reportOpen, ReportPanel, setupAlerts, stopAlerts } from './alerts.tsx';
 
 interface NavState {
   route: Route;
@@ -348,6 +349,7 @@ async function reroute(s: NavState, pos: LngLat) {
       nav.value = { ...cur, route: r, cum: cumulative(r.geometry), rerouting: false, progress: null, guidance: null };
       persist(nav.value);
       void loadGuidance(r, cur.vias);
+      if (isRoad(cur)) alertsForRoute(r.geometry, cur.simulate);
     } else nav.value = { ...cur, rerouting: false };
   } catch {
     const cur = nav.peek();
@@ -381,6 +383,8 @@ function onPosition(pos: LngLat, accuracy: number) {
     speak('הגעתם ליעד');
     return;
   }
+
+  if (isRoad(s)) alertsProgress(p.doneM, userLocation.peek()?.speed);
 
   if (p.nextIndex !== saidFor) {
     said = new Set();
@@ -442,6 +446,7 @@ function start(route: Route, destination: Place | null, simulate: boolean, vias:
   if (route.geometry[0]) applyNight(route.geometry[0], true);
   void loadGuidance(route, vias);
   void checkArrival(route, destination);
+  if (isRoad(s)) alertsForRoute(route.geometry, simulate);
   immersive.value = true;
   if (typeof speechSynthesis !== 'undefined') {
     pickVoice();
@@ -474,6 +479,7 @@ function stop() {
   simulatingLocation.value = false;
   along.value = null;
   settingsOpen.value = false;
+  stopAlerts();
   if (map.getSource('nav-along')) setGeoJSON(map, 'nav-along', EMPTY);
   if (simTimer) clearInterval(simTimer);
   simTimer = null;
@@ -660,6 +666,7 @@ function NavSettingsFields() {
       <label>
         <input type="checkbox" checked={st.speedometer} onChange={(e) => set({ speedometer: (e.target as HTMLInputElement).checked })} /> מד מהירות ומהירות מותרת
       </label>
+      <AlertSettingsFields />
       <label class="field">
         תצוגת המפה
         <select class="input select" value={st.view} onChange={(e) => set({ view: (e.target as HTMLSelectElement).value as NavSettings['view'] })}>
@@ -826,6 +833,7 @@ function Overlay() {
           </div>
         )}
       </div>
+      {!s.arrived && isRoad(s) && <AlertCard />}
       {s.simulate && <div class="nav-preview-badge">תצוגה מקדימה</div>}
       {!userLocation.value && !s.simulate && <div class="nav-wait">ממתין ל-GPS…</div>}
       {!s.arrived && <SpeedPanel s={s} />}
@@ -834,6 +842,21 @@ function Overlay() {
           {!overview.value && (
             <button class="nav-fab" aria-label="סקירת המסלול" onClick={showOverview}>
               <Icon name="alt_route" />
+            </button>
+          )}
+          {isRoad(s) && (
+            <button
+              class="nav-fab report"
+              aria-label="דיווח על הדרך"
+              aria-pressed={reportOpen.value}
+              onClick={() => {
+                along.value = null;
+                settingsOpen.value = false;
+                drawAlong();
+                reportOpen.value = !reportOpen.peek();
+              }}
+            >
+              <Icon name="campaign" />
             </button>
           )}
         </div>
@@ -845,6 +868,7 @@ function Overlay() {
         </button>
       )}
       {s.arrived && <ArrivalCard s={s} />}
+      {!s.arrived && <ReportPanel />}
       {!s.arrived && (along.value || settingsOpen.value) && (settingsOpen.value ? (
         <div class="nav-along-panel" role="dialog" aria-label="הגדרות ניווט">
           <NavSettingsFields />
@@ -881,6 +905,7 @@ function Overlay() {
             aria-pressed={!!along.value}
             onClick={() => {
               settingsOpen.value = false;
+              reportOpen.value = false;
               along.value = along.peek() ? null : { category: '', label: '', loading: false, places: [] };
               drawAlong();
             }}
@@ -895,6 +920,7 @@ function Overlay() {
             aria-pressed={settingsOpen.value}
             onClick={() => {
               along.value = null;
+              reportOpen.value = false;
               drawAlong();
               settingsOpen.value = !settingsOpen.peek();
             }}
@@ -1004,6 +1030,7 @@ export default defineFeature({
       departures: (at, signal) => tools().call(transitDeparturesTool, { near: at, radius: 100, limit: 30 }, { signal, cache: false }),
     });
     ctx.registerSlot('overlay', Overlay, 10);
+    setupAlerts(ctx.map, speak);
     ctx.registerMenuItem({ id: 'nav-settings', label: 'הגדרות ניווט', icon: 'navigation', order: 55, run: () => open({ kind: 'nav-settings' }) });
     ctx.registerHomeSection({ id: 'parking', order: 5, Component: ParkingCard });
     ctx.registerPlaceAction({ id: 'navigate', order: -10, Component: StartAction });
@@ -1037,6 +1064,7 @@ export default defineFeature({
         layout: { 'text-field': ['get', 'label'], 'text-size': 12, 'text-offset': [0, -1.6], 'text-allow-overlap': true },
         paint: { 'text-color': '#1a73e8', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
       });
+      addAlertLayers(m);
       setGeoJSON(m, 'parking', EMPTY);
       ensureLayer(m, { id: 'parking', type: 'circle', source: 'parking', paint: { 'circle-radius': 11, 'circle-color': '#1a73e8', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
       ensureLayer(m, { id: 'parking-label', type: 'symbol', source: 'parking', layout: { 'text-field': 'P', 'text-size': 14, 'text-allow-overlap': true }, paint: { 'text-color': '#ffffff' } });

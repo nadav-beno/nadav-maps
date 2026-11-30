@@ -16,6 +16,7 @@ import { placesIndexSearch } from '../providers/places-index.ts';
 import { placesTilesCategory } from '../providers/places-tiles.ts';
 import { localgeoDetails, localgeoIdentify, localgeoNamesUrl, localgeoReverse, localgeoSearch, mergePlaces } from '../providers/localgeo.ts';
 import { hereIncidents, hereTrafficTime } from '../providers/here.ts';
+import { roadAlertsAlong } from '../providers/road-alerts.ts';
 import { NO_KEY_MESSAGE, tomtomIncidents, tomtomTrafficTime } from '../providers/tomtom.ts';
 import { curlbusArrivals } from '../providers/curlbus.ts';
 import { openBusVehicles } from '../providers/openbus.ts';
@@ -547,6 +548,17 @@ export const trafficTravelTime = defineTool({
     (trafficAt(ctx, input.waypoints[0] as LngLat) === 'here' ? hereTrafficTime : tomtomTrafficTime)(ctx, input.waypoints as LngLat[], input.geometry as LngLat[] | undefined),
 });
 
+export const roadAlerts = defineTool({
+  name: 'road_alerts',
+  title: 'התראות בדרך',
+  description:
+    'What a driver should be warned about along a route, in the order they reach it: enforcement cameras (speed, red light, average-speed sections with their end, the enforced limit and the direction they apply to; from OpenStreetMap where we build our own geodata), drivers\' reports (police, mobile cameras, accidents, hazards, stopped vehicles, closures; our own crowd reports) and official incidents (HERE or TomTom, when a key is configured). Each alert has its distance along the route (alongM, m) and from it (offM, m). `sources` says which sources answered.',
+  input: z.object({
+    geometry: z.array(point).min(2).max(20000).describe('The route line, [[lng, lat], ...] (from get_directions with includeGeometry)'),
+  }),
+  run: (input, ctx) => roadAlertsAlong(ctx, input.geometry as LngLat[]),
+});
+
 export const flightPosition = defineTool({
   name: 'flight_position',
   title: 'איפה הטיסה',
@@ -623,7 +635,7 @@ export const flightTrackTool = defineTool({
   run: (input, ctx) => flightTrack(ctx, input.hex),
 });
 
-export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitVehiclesTool, placeSummary, trafficIncidents, trafficTravelTime, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
+export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitVehiclesTool, placeSummary, trafficIncidents, trafficTravelTime, roadAlerts, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
 
 /**
  * Start loading the region's full names list (typo dictionary) in the background, e.g. in
