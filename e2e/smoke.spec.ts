@@ -1084,6 +1084,36 @@ test('location: once allowed, it turns on by itself at launch', async ({ page, c
   await expect(page.locator('.perm-row').first()).toContainText('מאושר');
 });
 
+test('location: the blue dot shows a beam toward where the phone points (compass)', async ({ page, context }) => {
+  // Chrome asks DeviceOrientationEvent.requestPermission(), which follows these sensor grants.
+  await context.grantPermissions(['geolocation', 'accelerometer', 'gyroscope', 'magnetometer']);
+  await context.setGeolocation({ latitude: 32.0801, longitude: 34.7792, accuracy: 20 });
+  await page.addInitScript(() => localStorage.setItem('nm:location:granted', 'true'));
+  await page.goto('./');
+  await expect(page.getByRole('button', { name: /המפה עוקבת אחריך|מרכוז על המיקום שלי/ })).toBeVisible();
+  type Src = { _data?: { features?: { properties: Record<string, unknown> }[] }; serialize(): { data: { features?: { properties: Record<string, unknown> }[] } } };
+  const dot = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { map: { getSource(id: string): Src } }).map;
+      return map.getSource('me-dot').serialize().data.features?.[0]?.properties ?? null;
+    });
+  await expect.poll(dot).toMatchObject({ hasHeading: false });
+  // An Android phone facing east (alpha counts counter-clockwise from north).
+  for (let i = 0; i < 12; i++) {
+    await page.evaluate(() => {
+      const e = new Event('deviceorientationabsolute') as Event & { alpha: number; beta: number; gamma: number; absolute: boolean };
+      Object.assign(e, { alpha: 270, beta: 0, gamma: 0, absolute: true });
+      window.dispatchEvent(e);
+    });
+    await page.waitForTimeout(90);
+  }
+  await expect.poll(async () => (await dot())?.hasHeading).toBe(true);
+  const h = Number((await dot())?.heading);
+  expect(Math.abs(h - 90)).toBeLessThan(5);
+  // The sensor goes quiet (page asleep, no compass): the beam goes away.
+  await expect.poll(async () => (await dot())?.hasHeading, { timeout: 6000 }).toBe(false);
+});
+
 test('transit navigation: walk to the stop, wait, ride, get off, arrive (preview)', async ({ page }) => {
   // About 25 minutes of journey in about 5 seconds (slower on a busy phone runner).
   test.slow();
