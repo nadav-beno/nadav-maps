@@ -14,3 +14,4 @@ export * from './send-to-phone.tsx';
 export * from './nearby.ts';
 export * from './native.ts';
 export * from './my-bus.tsx';
+export * from './supabase.ts';

@@ -20,3 +20,4 @@ export { type Photo } from './providers/commons.ts';
 export { costingOptions, speedLimitsOf, lanesOf } from './providers/valhalla.ts';
 export { sortItineraries } from './providers/transitous.ts';
 export { BALTIC, isFresh, type Ship, type LiveShips, type VesselInfo } from './providers/ships.ts';
+export { parseReport, incidentToAlert, resetRoadAlerts, type RoadAlerts, type ReportRow, type SourceState } from './providers/road-alerts.ts';

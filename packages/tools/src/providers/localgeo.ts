@@ -73,6 +73,13 @@ function datasetBase(ctx: ToolContext, geo: RegionGeodata): string | null {
   }
 }
 
+/** URL of a file in the geodata folder of the region at `at` (e.g. "cameras.json"); null where there is none. */
+export function localgeoFileUrl(ctx: ToolContext, at: LngLat, rel: string): string | null {
+  const r = regionAt(at);
+  const base = r.geodata ? datasetBase(ctx, r.geodata) : null;
+  return base ? `${base}${rel}` : null;
+}
+
 /** Fetch JSON without the caller's abort signal (results are shared); null on 404. */
 async function fetchJson<T>(ctx: ToolContext, url: string): Promise<T | null> {
   try {
