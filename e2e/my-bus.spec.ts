@@ -46,8 +46,8 @@ test.beforeEach(async ({ page, context }) => {
   await context.setGeolocation(START);
 });
 
-test('your bus: live arrival on the option and the steps, the bus on the map, and in navigation', async ({ page }, info) => {
-  test.setTimeout(60_000);
+test('your bus: live arrival on the option and the steps, and the bus on the map', async ({ page }, info) => {
+  test.slow();
   const asked: string[] = [];
   await stubStop(page, asked);
   await page.goto('./?route=me;34.7918,32.0745&mode=transit');
@@ -73,6 +73,16 @@ test('your bus: live arrival on the option and the steps, the bus on the map, an
   await expect(page.locator('.tr-steps .my-bus')).toContainText('18 מגיע');
   await expect(page.locator('.route-actions').getByRole('button', { name: 'יציאה לדרך' })).toBeInViewport();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name}-2-steps.png` });
+});
+
+test('your bus in navigation: only it, prominent, with its road; the sheet opens and the recenter button stays clear', async ({ page }, info) => {
+  // A long journey through the app; CI's phone runners are slow.
+  test.slow();
+  await stubStop(page, []);
+  await page.goto('./?route=me;34.7918,32.0745&mode=transit');
+  const first = page.locator('.transit-option').first();
+  await expect(first.locator('.my-bus')).toContainText('18 מגיע', { timeout: 15_000 });
+  await first.click();
   // Navigating: walking to the stop, the banner follows the real bus.
   const stride: string[] = [];
   page.on('request', (r) => r.url().includes('open-bus-stride-api') && stride.push(r.url()));
