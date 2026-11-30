@@ -588,11 +588,52 @@ a.detail-body { color: var(--text); }
 .tnav-sub.late { color: #fdd663; font-weight: 500; }
 .nav-instr .line-chip { vertical-align: middle; margin-inline: 2px; }
 .tnav-alert { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.3); font-size: 15px; font-weight: 500; }
-.tnav-legs { order: 8; flex-basis: 100%; list-style: none; margin: 4px 0 0; padding: 0; max-height: 30vh; overflow-y: auto; }
-.tnav-legs li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-top: 1px solid var(--line, #e0e0e0); font-size: 14px; }
+.tnav-legs { order: 8; flex-basis: 100%; list-style: none; margin: 4px 0 0; padding: 0; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.tnav-legs li { border-top: 1px solid var(--line, #e0e0e0); }
+.tnav-leg {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 4px; border: 0; background: none; color: inherit;
+  font: inherit; font-size: 14px; text-align: start; cursor: pointer; border-radius: 8px;
+}
+.tnav-leg:active { background: var(--bg-2, rgba(0, 0, 0, 0.05)); }
 .tnav-legs li.done { opacity: 0.45; }
 .tnav-legs li.now { font-weight: 600; }
 .tnav-leg-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sheet and the recenter button above it: one column at the bottom, so they never overlap. */
+.nav-overlay > .tnav-dock { margin-top: auto; display: flex; flex-direction: column; pointer-events: none; }
+.tnav-dock > * { pointer-events: auto; }
+.nav-recenter.tnav-recenter { position: static; align-self: flex-end; margin: 0 12px 10px; }
+.tnav-dock .nav-bottom { margin-top: 0; position: relative; padding-top: 22px; touch-action: none; }
+.tnav-grip { position: absolute; top: 0; inset-inline: 0; margin: 0 auto; width: 96px; height: 22px; border: 0; padding: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.tnav-grip span { width: 36px; height: 4px; border-radius: 2px; background: var(--text-2, #9aa0a6); opacity: 0.6; }
+/* Your bus in the banner: big, live, tappable. */
+.tnav-bus { margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: #ffffff; color: #202124; cursor: default; }
+.tnav-bus[role='button'] { cursor: pointer; }
+.tnav-bus[role='button']:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.tnav-bus.late { box-shadow: inset 0 0 0 2px #f29900; }
+.tnav-bus-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tnav-bus-head strong { font-size: 18px; color: #0b8043; }
+.tnav-bus-clock { margin-inline-start: auto; font-size: 15px; font-weight: 600; color: #3c4043; }
+.tnav-bus .live-dot { width: 10px; height: 10px; margin: 0; flex: none; border-radius: 50%; background: #0b8043; animation: live-ping 1.6s ease-out infinite; }
+.tnav-bus-facts { margin-top: 4px; font-size: 14px; color: #3c4043; }
+.tnav-bus-from { margin-top: 2px; font-size: 12px; color: #5f6368; display: flex; align-items: center; gap: 4px; }
+.tnav-bus-from .icon { margin-inline-start: auto; color: #1a73e8; }
+/* Your bus on the map: a pin in the line's colour with a pulse around it and the minutes under it. */
+.tnav-mybus { width: 0; height: 0; pointer-events: none; z-index: 2; }
+.tnav-mybus-pin { position: relative; display: grid; place-items: center; transform: translate(-50%, -50%); width: 0; height: 0; }
+.tnav-mybus-ring { position: absolute; width: 46px; height: 46px; margin: -23px; left: 0; top: 0; border-radius: 50%; background: var(--bus-bg); opacity: 0; animation: tnav-bus-pulse 2s ease-out infinite; }
+.tnav-mybus-ring.late { animation-delay: 1s; }
+.tnav-mybus-body {
+  position: absolute; display: inline-flex; align-items: center; gap: 3px; padding: 5px 10px 5px 8px; border-radius: 999px; white-space: nowrap;
+  transform: translate(-50%, -50%); left: 0; top: 0; background: var(--bus-bg); color: var(--bus-fg); border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); font-size: 16px; line-height: 1;
+}
+.tnav-mybus-body .icon { width: 20px; height: 20px; }
+.tnav-mybus-eta {
+  position: absolute; left: 0; top: 22px; transform: translateX(-50%); padding: 2px 8px; border-radius: 10px; white-space: nowrap;
+  background: #0b8043; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+@keyframes tnav-bus-pulse { 0% { transform: scale(0.6); opacity: 0.55; } 100% { transform: scale(2.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tnav-mybus-ring, .tnav-bus .live-dot { animation: none; } .tnav-mybus-ring { opacity: 0.25; } }
 
 /* ---------- photos ---------- */
 .photo-marker {

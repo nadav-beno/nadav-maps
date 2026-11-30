@@ -40,6 +40,8 @@ async function stubStop(page: Page, asked: string[]) {
 
 test.beforeEach(async ({ page, context }) => {
   await stubNetwork(page);
+  // The transit layer is on, as for someone who rides buses: navigation still hides the others.
+  await page.addInitScript(() => localStorage.setItem('nm:mapLayers', JSON.stringify({ transit: true })));
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation(START);
 });
@@ -72,19 +74,51 @@ test('your bus: live arrival on the option and the steps, the bus on the map, an
   await expect(page.locator('.route-actions').getByRole('button', { name: 'יציאה לדרך' })).toBeInViewport();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name}-2-steps.png` });
   // Navigating: walking to the stop, the banner follows the real bus.
+  const stride: string[] = [];
+  page.on('request', (r) => r.url().includes('open-bus-stride-api') && stride.push(r.url()));
   await page.locator('.route-actions').getByRole('button', { name: 'יציאה לדרך' }).click();
   const banner = page.locator('.tnav-banner');
   await expect(banner).toContainText('הליכה לתחנה דיזנגוף/ארלוזורוב');
-  await expect(banner.locator('.my-bus')).toContainText(/18 מגיע בעוד [56] דק׳/, { timeout: 15_000 });
-  await expect.poll(() => page.evaluate(() => {
-    const map = (window as unknown as { map: { getSource(id: string): unknown; querySourceFeatures(id: string): unknown[] } }).map;
-    return map.getSource('tnav-bus') ? map.querySourceFeatures('tnav-bus').length : 0;
-  })).toBeGreaterThan(0);
+  // Your bus, big: when it reaches your stop, how many stops it still makes, where it came from.
+  const card = banner.locator('.tnav-bus');
+  await expect(card).toContainText(/מגיע בעוד [56] דק׳/, { timeout: 15_000 });
+  await expect(card).toContainText('עוד תחנה אחת עד אליך');
+  await expect(card).toContainText('יצא ממסוף רדינג');
+  // On the map: one pulsing pin with its minutes, the road ahead to the stop and the road behind.
+  await expect(page.locator('.tnav-mybus')).toHaveCount(1);
+  await expect(page.locator('.tnav-mybus-body')).toContainText('18');
+  await expect(page.locator('.tnav-mybus-eta')).toContainText(/[56] דק׳/);
+  const pathLen = (id: string) =>
+    page.evaluate((src) => {
+      const map = (window as unknown as { map: { getSource(id: string): { serialize(): { data: { geometry?: { coordinates: unknown[] } } } } | undefined } }).map;
+      return map.getSource(src)?.serialize().data.geometry?.coordinates.length ?? 0;
+    }, id);
+  await expect.poll(() => pathLen('tnav-bus-ahead')).toBeGreaterThan(2);
+  await expect.poll(() => pathLen('tnav-bus-past')).toBeGreaterThan(2);
+  // No other live buses while navigating, and none fetched (the transit layer is on).
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { map: { getSource(id: string): unknown } }).map.getSource('live-vehicles'))).toBe(false);
+  const strideBefore = stride.length;
   if (SHOTS) {
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${SHOTS}/${info.project.name}-3-nav.png` });
   }
-  await page.getByRole('button', { name: 'יציאה' }).click();
+  // The sheet: collapsed shows the current part; it opens to every part, a part shows on the map,
+  // and the recenter button then sits above the sheet, not over it.
+  const sheet = page.locator('.tnav-bottom');
+  await expect(sheet.locator('.tnav-leg')).toHaveCount(1);
+  await page.getByRole('button', { name: 'כל שלבי הנסיעה' }).click();
+  await expect(sheet.locator('.tnav-leg')).toHaveCount(3);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name}-4-sheet.png` });
+  await sheet.locator('.tnav-leg').nth(1).click();
+  const recenter = page.getByRole('button', { name: 'מרכז מחדש' });
+  await expect(recenter).toBeVisible();
+  const [rb, sb] = await Promise.all([recenter.boundingBox(), sheet.boundingBox()]);
+  expect(rb!.y + rb!.height).toBeLessThanOrEqual(sb!.y + 1);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name}-5-recenter.png` });
+  await recenter.click();
+  await expect(recenter).toHaveCount(0);
+  expect(stride.length).toBe(strideBefore);
+  await page.getByRole('button', { name: 'יציאה', exact: true }).click();
   await expect(banner).toHaveCount(0);
 });
 

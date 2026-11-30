@@ -29,6 +29,7 @@ export function motisPlan(now = Date.now()) {
     routeShortName: line,
     routeColor: color,
     agencyName: 'דן',
+    tripId: `trip-${line}`,
     intermediateStops: [place('אבן גבירול', 34.781, 32.0768), place('שאול המלך', 34.786, 32.0758)],
     legGeometry: geom([STOP_A, [34.781, 32.0768], [34.786, 32.0758], STOP_B]),
   });
@@ -40,6 +41,37 @@ export function motisPlan(now = Date.now()) {
     legs: [walk(now, START, STOP_A, 'מוצא', 'דיזנגוף/ארלוזורוב', 0, t0, 150), ride(line, color, t0, t0 + 11, realTime), walk(now, STOP_B, END, 'עזריאלי', 'יעד', t0 + 11, t0 + 14, 180)],
   });
   return { from: place('מוצא', ...START), to: place('יעד', ...END), direct: [], itineraries: [it('18', '0b8043', 4, true), it('61', 'f9a825', 9, false)], previousPageCursor: '', nextPageCursor: '' };
+}
+
+/** MOTIS /trip: the whole run of the ride's trip, from a terminal north-west of the boarding stop. */
+export function motisTripRun(now = Date.now()) {
+  const pts: [number, number][] = [[34.766, 32.0855], [34.7685, 32.0832], [34.7705, 32.0815], [34.7728, 32.0797], STOP_A, [34.781, 32.0768], [34.786, 32.0758], STOP_B, [34.795, 32.0742]];
+  return {
+    duration: 1800,
+    startTime: iso(now, -10),
+    endTime: iso(now, 20),
+    transfers: 0,
+    legs: [
+      {
+        mode: 'BUS',
+        from: { ...place('מסוף רדינג', ...pts[0]), departure: iso(now, -10) },
+        to: { ...place('תחנה מרכזית', ...pts[8]), arrival: iso(now, 20) },
+        duration: 1800,
+        startTime: iso(now, -10),
+        endTime: iso(now, 20),
+        routeShortName: '18',
+        tripId: 'trip-18',
+        intermediateStops: [
+          { ...place('רדינג/איינשטיין', ...pts[1]), arrival: iso(now, -6) },
+          { ...place('נמל תל אביב', 34.7718, 32.0805), arrival: iso(now, 2) },
+          { ...place('דיזנגוף/ארלוזורוב', ...STOP_A, 'il:1'), arrival: iso(now, 5) },
+          { ...place('אבן גבירול', ...pts[5]), arrival: iso(now, 8) },
+          { ...place('עזריאלי', ...STOP_B, 'il:2'), arrival: iso(now, 15) },
+        ],
+        legGeometry: geom(pts),
+      },
+    ],
+  };
 }
 
 export function motisStoptimes(now = Date.now()) {

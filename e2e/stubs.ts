@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { encodePolyline } from '../packages/core/src/polyline.ts';
 import { sceneTile, TILEJSON } from './basemap-scene.ts';
 import { PLACES_LISTING, PLACES_PMTILES, PLACES_RELEASE } from './places-scene.ts';
-import { motisPlan, motisStoptimes } from './transit-fixture.ts';
+import { motisPlan, motisStoptimes, motisTripRun } from './transit-fixture.ts';
 import { motisTrips, strideLocations, strideRoutes } from './vehicles-fixture.ts';
 import { curlbusNearby, curlbusVisits } from './curlbus-fixture.ts';
 import { flowTile, HERE_INCIDENTS, HERE_ROUTE, hereTrafficTile, incidentTile, INCIDENT_DETAILS, TRAFFIC_ROUTE } from './traffic-scene.ts';
@@ -218,6 +218,7 @@ export async function stubNetwork(page: Page): Promise<void> {
     const path = new URL(r.request().url()).pathname;
     if (path.endsWith('/plan')) return r.fulfill({ json: motisPlan(), headers: { 'access-control-allow-origin': '*' } });
     if (path.endsWith('/stoptimes')) return r.fulfill({ json: motisStoptimes(), headers: { 'access-control-allow-origin': '*' } });
+    if (path.endsWith('/trip')) return r.fulfill({ json: motisTripRun(), headers: { 'access-control-allow-origin': '*' } });
     if (path.endsWith('/map/trips')) return r.fulfill({ json: motisTrips(), headers: { 'access-control-allow-origin': '*' } });
     return r.fulfill({ status: 404, body: '' });
   });

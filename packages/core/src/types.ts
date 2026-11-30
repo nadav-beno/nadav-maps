@@ -82,6 +82,8 @@ export interface TransitLeg {
   agency?: string;
   /** Number of stops ridden. */
   stops?: number;
+  /** The timetable trip ridden (MOTIS trip id), to fetch the vehicle's whole path. */
+  tripId?: string;
   geometry: LngLat[];
 }
 

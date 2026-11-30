@@ -64,3 +64,18 @@ describe('transit (MOTIS / Transitous)', () => {
     await expect(client.call(transitDirections, { from: [34.7, 32], to: [34.8, 32.1] })).rejects.toThrow('תחבורה ציבורית');
   });
 });
+
+describe('transit trip (MOTIS /trip)', () => {
+  it("joins the trip's path and lists its stops from the first", async () => {
+    const { motisTrip } = await import('./providers/transitous.ts');
+    const { motisTripRun } = await import('../../../e2e/transit-fixture.ts');
+    const t = motisTrip(motisTripRun(0) as never);
+    expect(t.geometry).toHaveLength(9);
+    expect(t.stops.map((s) => s.name)).toEqual(['מסוף רדינג', 'רדינג/איינשטיין', 'נמל תל אביב', 'דיזנגוף/ארלוזורוב', 'אבן גבירול', 'עזריאלי', 'תחנה מרכזית']);
+    expect(motisTrip(null)).toEqual({ geometry: [], stops: [] });
+  });
+
+  it('keeps the trip id on ride legs', () => {
+    expect(motisItinerary(motisPlan(0).itineraries[0] as never).legs[1].tripId).toBe('trip-18');
+  });
+});
