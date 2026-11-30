@@ -1130,9 +1130,11 @@ test('transit navigation: walk to the stop, wait, ride, get off, arrive (preview
   const banner = page.locator('.tnav-banner');
   await expect(banner).toContainText('הליכה לתחנה דיזנגוף/ארלוזורוב');
   await expect(banner.locator('.line-chip')).toContainText('18');
-  await expect(page.locator('.tnav-legs li')).toHaveCount(3);
+  // The sheet starts closed on the part you are on; arriving opens the whole journey.
+  await expect(page.locator('.tnav-legs li')).toHaveCount(1);
   await expect(banner).toContainText('רדו בתחנה עזריאלי', { timeout: 30000 });
   await expect(banner).toContainText('הגעתם', { timeout: 30000 });
+  await expect(page.locator('.tnav-legs li')).toHaveCount(3);
   await page.getByRole('button', { name: 'סיום' }).click();
   await expect(page.locator('.tnav-banner')).toHaveCount(0);
 });

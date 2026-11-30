@@ -21,7 +21,7 @@ const vehicles = (page: import('@playwright/test').Page) =>
   });
 
 test('live transit: GPS buses and a moving tram appear with the transit layer, and a bus opens its card', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const stride: string[] = [];
   page.on('request', (r) => r.url().includes('open-bus-stride-api') && stride.push(r.url()));
   // Centred a little west so bus 18 is not under the left column of map buttons on phones.
@@ -36,14 +36,22 @@ test('live transit: GPS buses and a moving tram appear with the transit layer, a
   await page.getByRole('region', { name: 'לוח מידע' }).getByRole('button', { name: 'חזרה' }).click();
   await page.evaluate(() => (window as unknown as { map: { jumpTo(o: { center: [number, number] }): void } }).map.jumpTo({ center: [34.779, 32.0775] }));
   await expect.poll(() => vehicles(page)).toContain('18');
-  const pt = await page.evaluate(() => {
-    const map = (window as unknown as { map: MapLike }).map;
-    const p = map.project([34.779, 32.0775]);
-    const r = map.getCanvas().getBoundingClientRect();
-    return { x: r.left + p.x, y: r.top + p.y };
-  });
-  await page.mouse.click(pt.x, pt.y);
-  await expect(page.getByRole('heading', { name: /לכיוון ת\. מרכזית בת ים/ })).toBeVisible();
+  // Tap where the map draws bus 18 right now (it glides between fixes), again if a slow runner
+  // let it move between reading its place and the tap.
+  const heading = page.getByRole('heading', { name: /לכיוון ת\. מרכזית בת ים/ });
+  await expect(async () => {
+    const pt = await page.evaluate(() => {
+      const map = (window as unknown as { map: MapLike }).map;
+      const bus = map.querySourceFeatures('live-vehicles').find((f) => String(f.properties.line) === '18') as
+        | { geometry?: { coordinates?: [number, number] } }
+        | undefined;
+      const p = map.project(bus?.geometry?.coordinates ?? [34.779, 32.0775]);
+      const r = map.getCanvas().getBoundingClientRect();
+      return { x: r.left + p.x, y: r.top + p.y };
+    });
+    await page.mouse.click(pt.x, pt.y);
+    await expect(heading).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByText('מיקום GPS שהאוטובוס דיווח')).toBeVisible();
   await expect(page.getByText('דן', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'עקבו אחרי הרכב' }).click();
@@ -60,7 +68,7 @@ test('live transit: nothing is fetched while the transit layer is off', async ({
 });
 
 test('live arrivals: a stop shows when each bus arrives, and the bus can be shown on the map', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const asked: string[] = [];
   await stubCurlbus(page, asked);
   await page.goto('./#16/32.0779/34.7752');

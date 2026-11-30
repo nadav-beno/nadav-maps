@@ -2,7 +2,7 @@ import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { GeoJSONSource, Map as MapLibreMap, MapGeoJSONFeature } from 'maplibre-gl';
 import { formatClock, formatDeparture, vehicleEndsAt, vehiclePositionAt, type BBox, type Departure, type LiveVehicle } from '@nm/core';
-import { back, Icon, LineChip, lineColors, mapLayers, open, region, toast, TRANSIT_LABEL, type ViewProps } from '@nm/core/app';
+import { back, Icon, immersive, LineChip, lineColors, mapLayers, open, region, toast, TRANSIT_LABEL, type ViewProps } from '@nm/core/app';
 import { tools, transitVehiclesTool, type LiveVehicles } from '@nm/tools';
 
 /**
@@ -73,7 +73,11 @@ let tick: ReturnType<typeof setInterval> | undefined;
 let ac: AbortController | null = null;
 let failedOnce = false;
 
-const on = () => mapLayers.peek().transit;
+/**
+ * Shown with the transit layer, but not while navigating (or in another full-screen mode): then
+ * the only bus that matters is your own, which navigation draws itself, and nothing is fetched.
+ */
+const on = () => mapLayers.peek().transit && !immersive.peek();
 
 /** The visible map, padded a little so vehicles entering the screen are already there. Null when too wide. */
 function viewBox(): BBox | null {
@@ -245,7 +249,7 @@ export function setupLive(m: MapLibreMap, onStyle: (fn: (m: MapLibreMap) => void
   map = m;
   let running = false;
   effect(() => {
-    const want = mapLayers.value.transit;
+    const want = mapLayers.value.transit && !immersive.value;
     if (want && !running) start();
     else if (!want && running) stop();
     running = want;

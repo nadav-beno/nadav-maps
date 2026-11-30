@@ -1,4 +1,4 @@
-import { decodePolyline, type BBox, type Departure, type LiveVehicle, type LngLat, type TransitItinerary, type TransitLeg, type TransitMode, type TransitStop } from '@nm/core';
+import { decodePolyline, type BBox, type BusTrip, type Departure, type LiveVehicle, type LngLat, type TransitItinerary, type TransitLeg, type TransitMode, type TransitStop } from '@nm/core';
 import { israelHeadsign, vehiclePositionAt } from '@nm/core';
 import { getJson, ProviderError, type ToolContext } from '../define.ts';
 
@@ -39,6 +39,7 @@ interface MotisLeg {
   routeColor?: string;
   routeTextColor?: string;
   agencyName?: string;
+  tripId?: string;
   intermediateStops?: MotisPlace[];
   legGeometry?: { points: string; precision?: number };
 }
@@ -132,6 +133,7 @@ export function motisLeg(l: MotisLeg): TransitLeg {
       textColor: hex(l.routeTextColor),
       agency: l.agencyName,
       stops: (l.intermediateStops?.length ?? 0) + 1,
+      ...(l.tripId ? { tripId: l.tripId } : {}),
     });
   }
   return leg;
@@ -239,6 +241,28 @@ export async function transitVehicles(ctx: ToolContext, bbox: BBox, zoom: number
   });
   const res = await motis<MotisTripSegment[]>(ctx, 'map/trips', params);
   return motisVehicles(Array.isArray(res) ? res : [], now);
+}
+
+/**
+ * One trip's whole run (MOTIS /trip): the path from its first stop to its last and every stop
+ * with its time, so the map can show where a bus came from and the road it takes to you.
+ */
+export async function transitTrip(ctx: ToolContext, tripId: string): Promise<BusTrip> {
+  return motisTrip(await motis<MotisItinerary>(ctx, 'trip', new URLSearchParams({ tripId, language: ctx.lang })));
+}
+
+export function motisTrip(res: MotisItinerary | null | undefined): BusTrip {
+  const geometry: LngLat[] = [];
+  const stops: BusTrip['stops'] = [];
+  const at = (p: MotisPlace) => ({ name: p.name, lng: p.lon, lat: p.lat, time: p.arrival ?? p.departure });
+  for (const l of res?.legs ?? []) {
+    if (WALK_MODES.has(l.mode)) continue;
+    const g = motisLeg(l).geometry;
+    geometry.push(...(geometry.length ? g.slice(1) : g));
+    if (!stops.length) stops.push(at(l.from));
+    stops.push(...(l.intermediateStops ?? []).map(at), at(l.to));
+  }
+  return { geometry, stops };
 }
 
 /** Calls /api/v6/<path>, falling back to v5 when the server is older. */
