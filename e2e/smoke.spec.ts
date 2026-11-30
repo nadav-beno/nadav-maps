@@ -1097,21 +1097,28 @@ test('location: the blue dot shows a beam toward where the phone points (compass
       const map = (window as unknown as { map: { getSource(id: string): Src } }).map;
       return map.getSource('me-dot').serialize().data.features?.[0]?.properties ?? null;
     });
-  await expect.poll(dot).toMatchObject({ hasHeading: false });
-  // An Android phone facing east (alpha counts counter-clockwise from north).
-  for (let i = 0; i < 12; i++) {
-    await page.evaluate(() => {
-      const e = new Event('deviceorientationabsolute') as Event & { alpha: number; beta: number; gamma: number; absolute: boolean };
-      Object.assign(e, { alpha: 270, beta: 0, gamma: 0, absolute: true });
-      window.dispatchEvent(e);
+  await expect.poll(dot, { timeout: 15_000 }).toMatchObject({ hasHeading: false });
+  // An Android phone facing east (alpha counts counter-clockwise from north). The sensor keeps
+  // firing while we look (the beam drops 3 s after the last reading, a slow runner can take that).
+  const faceEast = () =>
+    page.evaluate(() => {
+      for (let i = 0; i < 8; i++) {
+        const e = new Event('deviceorientationabsolute');
+        Object.assign(e, { alpha: 270, beta: 0, gamma: 0, absolute: true });
+        window.dispatchEvent(e);
+      }
     });
-    await page.waitForTimeout(90);
-  }
-  await expect.poll(async () => (await dot())?.hasHeading).toBe(true);
-  const h = Number((await dot())?.heading);
-  expect(Math.abs(h - 90)).toBeLessThan(5);
+  await expect
+    .poll(async () => {
+      await faceEast();
+      await page.waitForTimeout(150);
+      await faceEast();
+      const p = await dot();
+      return p?.hasHeading === true && Math.abs(Number(p.heading) - 90) < 5;
+    }, { timeout: 15_000 })
+    .toBe(true);
   // The sensor goes quiet (page asleep, no compass): the beam goes away.
-  await expect.poll(async () => (await dot())?.hasHeading, { timeout: 6000 }).toBe(false);
+  await expect.poll(async () => (await dot())?.hasHeading, { timeout: 15_000 }).toBe(false);
 });
 
 test('transit navigation: walk to the stop, wait, ride, get off, arrive (preview)', async ({ page }) => {
