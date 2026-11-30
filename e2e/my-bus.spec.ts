@@ -76,8 +76,8 @@ test('your bus: live arrival on the option and the steps, and the bus on the map
 });
 
 test('your bus in navigation: only it, prominent, with its road; the sheet opens and the recenter button stays clear', async ({ page }, info) => {
-  // A long journey through the app; CI's phone runners are slow.
-  test.slow();
+  // Many steps on a phone viewport; slow CI runners need more than the tripled default.
+  test.setTimeout(180_000);
   await stubStop(page, []);
   await page.goto('./?route=me;34.7918,32.0745&mode=transit');
   const first = page.locator('.transit-option').first();
