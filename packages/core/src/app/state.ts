@@ -79,6 +79,11 @@ export const embedded = signal(false);
 export const immersive = signal(false);
 /** True while navigation draws its own arrow for the user; the location feature hides its dot. */
 export const hideLocationDot = signal(false);
+/**
+ * Which way the phone points (degrees from north, smoothed), set by the location feature from
+ * the compass; null without a compass or before motion access. `accuracy` in degrees when known.
+ */
+export const compassHeading = signal<{ heading: number; accuracy: number | null } | null>(null);
 
 /** Bumped when a feature needs the user's location; the location feature starts GPS. */
 export const locationRequests = signal(0);

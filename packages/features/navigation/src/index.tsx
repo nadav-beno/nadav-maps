@@ -27,6 +27,7 @@ import {
   cssVar,
   ensureLayer,
   forceDark,
+  compassHeading,
   hideLocationDot,
   Icon,
   EMPTY,
@@ -167,6 +168,10 @@ const isRoad = (s: NavState) => s.route.mode === 'car' || s.route.mode === 'moto
 /** Direction of travel: the GPS heading when moving, else the road's direction here. */
 function travelHeading(s: NavState): number {
   const u = userLocation.peek();
+  // On foot or bike, standing or walking slowly, the arrow points where the phone points (as in
+  // Google Maps); GPS course is noisy at walking pace. Driving keeps the course of the road.
+  const compass = compassHeading.peek();
+  if (!isRoad(s) && !s.simulate && compass && (u?.speed ?? 0) < 2.5) return compass.heading;
   return u?.heading !== null && u?.heading !== undefined && (u.speed ?? 0) > 2 ? u.heading : s.progress?.course ?? (s.route.geometry.length > 1 ? bearing(s.route.geometry[0], s.route.geometry[1]) : map.getBearing());
 }
 
@@ -1041,6 +1046,11 @@ export default defineFeature({
         drawProgress(s);
         drawPuck(s);
       }
+    });
+    // On foot the arrow turns with the phone between GPS fixes (see travelHeading).
+    compassHeading.subscribe(() => {
+      const s = nav.peek();
+      if (s && !s.arrived && !isRoad(s)) drawPuck(s);
     });
     // Panning or zooming the map by hand stops following, until "re-center" (like Google).
     const handUp = (e: { originalEvent?: unknown }) => {

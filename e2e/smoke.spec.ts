@@ -1084,6 +1084,43 @@ test('location: once allowed, it turns on by itself at launch', async ({ page, c
   await expect(page.locator('.perm-row').first()).toContainText('מאושר');
 });
 
+test('location: the blue dot shows a beam toward where the phone points (compass)', async ({ page, context }) => {
+  // Chrome asks DeviceOrientationEvent.requestPermission(), which follows these sensor grants.
+  await context.grantPermissions(['geolocation', 'accelerometer', 'gyroscope', 'magnetometer']);
+  await context.setGeolocation({ latitude: 32.0801, longitude: 34.7792, accuracy: 20 });
+  await page.addInitScript(() => localStorage.setItem('nm:location:granted', 'true'));
+  await page.goto('./');
+  await expect(page.getByRole('button', { name: /המפה עוקבת אחריך|מרכוז על המיקום שלי/ })).toBeVisible();
+  type Src = { _data?: { features?: { properties: Record<string, unknown> }[] }; serialize(): { data: { features?: { properties: Record<string, unknown> }[] } } };
+  const dot = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { map: { getSource(id: string): Src } }).map;
+      return map.getSource('me-dot').serialize().data.features?.[0]?.properties ?? null;
+    });
+  await expect.poll(dot, { timeout: 15_000 }).toMatchObject({ hasHeading: false });
+  // An Android phone facing east (alpha counts counter-clockwise from north). The sensor keeps
+  // firing while we look (the beam drops 3 s after the last reading, a slow runner can take that).
+  const faceEast = () =>
+    page.evaluate(() => {
+      for (let i = 0; i < 8; i++) {
+        const e = new Event('deviceorientationabsolute');
+        Object.assign(e, { alpha: 270, beta: 0, gamma: 0, absolute: true });
+        window.dispatchEvent(e);
+      }
+    });
+  await expect
+    .poll(async () => {
+      await faceEast();
+      await page.waitForTimeout(150);
+      await faceEast();
+      const p = await dot();
+      return p?.hasHeading === true && Math.abs(Number(p.heading) - 90) < 5;
+    }, { timeout: 15_000 })
+    .toBe(true);
+  // The sensor goes quiet (page asleep, no compass): the beam goes away.
+  await expect.poll(async () => (await dot())?.hasHeading, { timeout: 15_000 }).toBe(false);
+});
+
 test('transit navigation: walk to the stop, wait, ride, get off, arrive (preview)', async ({ page }) => {
   // About 25 minutes of journey in about 5 seconds (slower on a busy phone runner).
   test.slow();

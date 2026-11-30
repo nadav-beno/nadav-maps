@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { circle, formatDistance, plausibleFix, type Fix } from '@nm/core';
-import { backgroundLocation, cssVar, defineFeature, ensureLayer, EMPTY, hideLocationDot, Icon, immersive, isNativeApp, load, locationError, locationRequests, open, openAppSettings, save, setGeoJSON, toast, units, userLocation } from '@nm/core/app';
+import { BEAM_ANGLE, beamSpread, circle, formatDistance, headingFrom, plausibleFix, smoothHeading, turnBetween, type BeamSpread, type Fix } from '@nm/core';
+import { backgroundLocation, compassHeading as compassSignal, cssVar, defineFeature, ensureLayer, EMPTY, hideLocationDot, Icon, immersive, isNativeApp, load, locationError, locationRequests, open, openAppSettings, save, setGeoJSON, toast, units, userLocation } from '@nm/core/app';
 import { PermissionsView } from './permissions.tsx';
 
 /**
@@ -41,7 +41,9 @@ let suspectSince = 0;
 let map: MapLibreMap;
 let watchId: number | null = null;
 let firstFix = true;
+/** Smoothed compass heading (degrees from north), updated at sensor rate; null without one. */
 let compassHeading: number | null = null;
+let compassAccuracy: number | null = null;
 /** State to enter on the first fix: follow (button press) or shown (quiet start). */
 let stateAfterFix: LocState = 'follow';
 
@@ -57,11 +59,40 @@ function render() {
     type: 'FeatureCollection',
     features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circle([u.lng, u.lat], Math.min(u.accuracy, 2000))] } }],
   });
-  const heading = compassHeading ?? (u.speed && u.speed > 1 ? u.heading : null);
+  // The beam: where the phone points (compass), else the direction of travel while moving.
+  const heading = compassHeading ?? (u.speed && u.speed > 1 && u.heading !== null && u.heading !== undefined && !Number.isNaN(u.heading) ? u.heading : null);
+  const spread: BeamSpread = compassHeading !== null ? beamSpread(compassAccuracy) : 'mid';
   setGeoJSON(map, 'me-dot', {
     type: 'FeatureCollection',
-    features: [{ type: 'Feature', properties: { heading: heading ?? 0, hasHeading: heading !== null && heading !== undefined }, geometry: { type: 'Point', coordinates: [u.lng, u.lat] } }],
+    features: [{ type: 'Feature', properties: { heading: heading ?? 0, hasHeading: heading !== null, beam: `me-beam-${spread}` }, geometry: { type: 'Point', coordinates: [u.lng, u.lat] } }],
   });
+}
+
+/** Google's beam: a fan from the dot, blue at the centre fading out, drawn once per style. */
+function addBeamImage(m: MapLibreMap, spread: BeamSpread, color: string) {
+  const id = `me-beam-${spread}`;
+  if (m.hasImage(id)) return;
+  const size = 256; // drawn at 2x: the fan reaches 64 css px from the dot
+  const r = size / 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return;
+  const half = ((BEAM_ANGLE[spread] / 2) * Math.PI) / 180;
+  const up = -Math.PI / 2;
+  const grad = g.createRadialGradient(r, r, 0, r, r, r);
+  grad.addColorStop(0, color);
+  grad.addColorStop(0.12, color);
+  grad.addColorStop(1, 'rgba(66,133,244,0)');
+  g.globalAlpha = 0.8;
+  g.fillStyle = grad;
+  g.beginPath();
+  g.moveTo(r, r);
+  g.arc(r, r, r, up - half, up + half);
+  g.closePath();
+  g.fill();
+  const data = g.getImageData(0, 0, size, size);
+  m.addImage(id, { width: size, height: size, data: new Uint8Array(data.data.buffer) }, { pixelRatio: 2 });
 }
 
 function follow(animate = true) {
@@ -171,18 +202,30 @@ function stopWatch() {
 
 // --- compass (device orientation) ---
 // Once motion is allowed the blue dot shows which way you face (a beam, like Google Maps);
-// compass mode also turns the map. Redraws are limited, the sensor fires ~60 times a second.
+// compass mode also turns the map. The sensor fires ~60 times a second: the heading is smoothed
+// on every reading, the map redraws at most ~12 times a second and only after a visible turn.
 let lastBeam = { h: -999, at: 0 };
+let staleTimer: ReturnType<typeof setTimeout> | undefined;
+const screenAngle = () => screen.orientation?.angle ?? (typeof window.orientation === 'number' ? window.orientation : 0);
 function onOrientation(e: DeviceOrientationEvent) {
-  const ios = (e as DeviceOrientationEvent & { webkitCompassHeading?: number }).webkitCompassHeading;
-  const h = ios ?? (e.absolute && e.alpha !== null ? (360 - e.alpha) % 360 : null);
-  if (h === null || h === undefined) return;
-  compassHeading = h;
+  const ev = e as DeviceOrientationEvent & { webkitCompassHeading?: number; webkitCompassAccuracy?: number };
+  const raw = headingFrom({ webkitCompassHeading: ev.webkitCompassHeading, alpha: e.alpha, absolute: e.absolute || e.type === 'deviceorientationabsolute' }, screenAngle());
+  if (raw === null) return;
+  compassHeading = smoothHeading(compassHeading, raw);
+  if (typeof ev.webkitCompassAccuracy === 'number') compassAccuracy = ev.webkitCompassAccuracy;
+  const h = compassHeading;
   if (locState.value === 'compass' && !immersive.value) map.setBearing(h);
+  // No readings for a while (sensor stopped, page in the background): drop the beam.
+  clearTimeout(staleTimer);
+  staleTimer = setTimeout(() => {
+    compassHeading = null;
+    compassSignal.value = null;
+    render();
+  }, 3000);
   const now = performance.now();
-  const turned = Math.abs(((h - lastBeam.h + 540) % 360) - 180);
-  if (turned < 3 || now - lastBeam.at < 100) return;
+  if (Math.abs(turnBetween(lastBeam.h, h)) < 2 || now - lastBeam.at < 80) return;
   lastBeam = { h, at: now };
+  compassSignal.value = { heading: h, accuracy: compassAccuracy };
   render();
 }
 
@@ -237,6 +280,10 @@ export function requestLocation() {
 }
 
 async function onButton() {
+  // iPhone only lets a page ask for the compass inside a tap. Ask on the first press once
+  // location is allowed (not together with the location prompt), so the beam just appears.
+  const api = motionApi();
+  if (!listening && motionPermission.peek() === 'ask' && typeof api?.requestPermission === 'function' && locPermission.peek() === 'granted') void requestMotion();
   switch (locState.value) {
     case 'off':
       void askThenWatch();
@@ -367,6 +414,26 @@ export default defineFeature({
       const me = cssVar('--me', '#4285f4');
       ensureLayer(m, { id: 'me-accuracy-fill', type: 'fill', source: 'me-accuracy', paint: { 'fill-color': me, 'fill-opacity': 0.16 } }, null);
       ensureLayer(m, { id: 'me-accuracy-line', type: 'line', source: 'me-accuracy', paint: { 'line-color': me, 'line-opacity': 0.4, 'line-width': 1 } }, null);
+      // The direction beam under the dot: a soft blue fan pointing where the phone faces.
+      for (const spread of Object.keys(BEAM_ANGLE) as BeamSpread[]) addBeamImage(m, spread, me);
+      ensureLayer(
+        m,
+        {
+          id: 'me-beam',
+          type: 'symbol',
+          source: 'me-dot',
+          filter: ['==', ['get', 'hasHeading'], true],
+          layout: {
+            'icon-image': ['get', 'beam'],
+            'icon-rotate': ['get', 'heading'],
+            'icon-rotation-alignment': 'map',
+            'icon-pitch-alignment': 'map',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+          },
+        },
+        null,
+      );
       ensureLayer(m, { id: 'me-shadow', type: 'circle', source: 'me-dot', paint: { 'circle-radius': 13, 'circle-color': '#000000', 'circle-opacity': 0.22, 'circle-blur': 0.6, 'circle-translate': [0, 1], 'circle-pitch-alignment': 'map' } }, null);
       ensureLayer(m, { id: 'me-halo', type: 'circle', source: 'me-dot', paint: { 'circle-radius': 11, 'circle-color': '#ffffff', 'circle-pitch-alignment': 'map' } }, null);
       ensureLayer(m, { id: 'me-dot', type: 'circle', source: 'me-dot', paint: { 'circle-radius': 8, 'circle-color': me, 'circle-pitch-alignment': 'map' } }, null);
@@ -423,11 +490,24 @@ export default defineFeature({
     // of each launch, and the beam is back without going through any menu.
     const api = motionApi();
     if (api && typeof api.requestPermission !== 'function') listenOrientation();
-    else if (api && motionPermission.peek() === 'granted') {
+    else if (api?.requestPermission) {
+      // Newer Chrome on Android also has requestPermission but grants it without a tap: try
+      // quietly. An iPhone refuses outside a tap (nothing is remembered), so it asks on a tap.
+      api.requestPermission().then(
+        (r) => {
+          if (r !== 'granted') return;
+          motionPermission.value = 'granted';
+          save(MOTION_OK, true);
+          listenOrientation();
+        },
+        () => {},
+      );
+    }
+    if (api && typeof api.requestPermission === 'function' && motionPermission.peek() === 'granted') {
       const onTap = () => {
         document.removeEventListener('click', onTap, true);
         document.removeEventListener('touchend', onTap, true);
-        void requestMotion();
+        if (!listening) void requestMotion();
       };
       document.addEventListener('click', onTap, true);
       document.addEventListener('touchend', onTap, true);
