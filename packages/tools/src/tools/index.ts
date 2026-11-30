@@ -1,4 +1,4 @@
-import { closeness, distance, fuzzyScore, isBigArea, samePlace, lineLength, sampleLine, snapToLine, nameIndex, namesFileIndex, namesFileIndexNow, normalizeQuery, parsePlaceId, prepareQuery, queryVariants, regionAt, suggestCorrections, swapKeyboardLayout, trafficProvider, type BBox, type Correction, type Departure, type LiveVehicle, type LngLat, type Place, type PreparedQuery } from '@nm/core';
+import { closeness, distance, fuzzyScore, isBigArea, samePlace, lineLength, sampleLine, snapToLine, nameIndex, namesFileIndex, namesFileIndexNow, normalizeQuery, parsePlaceId, prepareQuery, queryVariants, regionAt, suggestCorrections, swapKeyboardLayout, trafficProvider, type BBox, type BusTrip, type Correction, type Departure, type LiveVehicle, type LngLat, type Place, type PreparedQuery } from '@nm/core';
 import { z } from 'zod';
 import { CATEGORIES, categoryById } from '../categories.ts';
 import { defineTool, ProviderError, type ToolContext } from '../define.ts';
@@ -20,7 +20,7 @@ import { roadAlertsAlong } from '../providers/road-alerts.ts';
 import { NO_KEY_MESSAGE, tomtomIncidents, tomtomTrafficTime } from '../providers/tomtom.ts';
 import { curlbusArrivals } from '../providers/curlbus.ts';
 import { openBusVehicles } from '../providers/openbus.ts';
-import { transitDepartures, transitPlan, transitVehicles } from '../providers/transitous.ts';
+import { transitDepartures, transitPlan, transitTrip, transitVehicles } from '../providers/transitous.ts';
 import { valhallaGuidance, valhallaRoute } from '../providers/valhalla.ts';
 import { wikipediaSummary } from '../providers/wikipedia.ts';
 
@@ -472,6 +472,15 @@ export const transitDeparturesTool = defineTool({
   },
 });
 
+export const transitTripTool = defineTool({
+  name: 'transit_trip',
+  title: 'מסלול נסיעה של קו',
+  description:
+    "One public transport trip's whole run, by the tripId a transit_directions ride leg carries: its path from the first stop to the last ([lng, lat] points) and its stops with times.",
+  input: z.object({ tripId: z.string().min(1).max(300) }),
+  run: (input, ctx): Promise<BusTrip> => transitTrip(ctx, input.tripId),
+});
+
 export interface LiveVehicles {
   vehicles: LiveVehicle[];
   /** Who the positions come from, for the attribution line. */
@@ -635,7 +644,7 @@ export const flightTrackTool = defineTool({
   run: (input, ctx) => flightTrack(ctx, input.hex),
 });
 
-export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitVehiclesTool, placeSummary, trafficIncidents, trafficTravelTime, roadAlerts, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
+export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitTripTool, transitVehiclesTool, placeSummary, trafficIncidents, trafficTravelTime, roadAlerts, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
 
 /**
  * Start loading the region's full names list (typo dictionary) in the background, e.g. in

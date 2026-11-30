@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLiveDeparture, matchDeparture, nextRideIndex, normLine } from './my-bus.ts';
+import { addToTrail, applyLiveDeparture, busPathToStop, matchDeparture, nextRideIndex, normLine } from './my-bus.ts';
 import type { Departure, TransitItinerary, TransitLeg } from './types.ts';
 
 const T0 = Date.parse('2026-11-29T08:00:00Z');
@@ -56,5 +56,48 @@ describe('my bus', () => {
     expect(live.legs[0]).toBe(it_.legs[0]);
     expect(nextRideIndex(live)).toBe(1);
     expect(nextRideIndex(live, 2)).toBe(-1);
+  });
+});
+
+describe('busPathToStop', () => {
+  // A straight street east: first stop, the bus, two stops, your stop, then on.
+  const g: [number, number][] = [[34.77, 32.07], [34.775, 32.07], [34.78, 32.07], [34.785, 32.07], [34.79, 32.07]];
+  const trip = {
+    geometry: g,
+    stops: [
+      { name: 'מסוף', lng: 34.77, lat: 32.07 },
+      { name: 'א', lng: 34.776, lat: 32.07 },
+      { name: 'ב', lng: 34.779, lat: 32.07 },
+      { name: 'שלך', lng: 34.785, lat: 32.07 },
+      { name: 'סוף', lng: 34.79, lat: 32.07 },
+    ],
+  };
+  it('splits the path at the bus and counts the stops before yours', () => {
+    const r = busPathToStop(trip, [34.7735, 32.0701], [34.785, 32.0701])!;
+    expect(r.origin).toBe('מסוף');
+    expect(r.stopsAway).toBe(2);
+    expect(r.past[0]).toEqual(g[0]);
+    expect(r.ahead[0][0]).toBeCloseTo(34.7735, 4);
+    expect(r.ahead[r.ahead.length - 1][0]).toBeCloseTo(34.785, 4);
+    expect(r.ahead.every(([x]) => x >= 34.7735 - 1e-9 && x <= 34.785 + 1e-9)).toBe(true);
+  });
+  it('has nothing ahead once the bus is past the stop', () => {
+    expect(busPathToStop(trip, [34.788, 32.07], [34.785, 32.07])!.ahead).toEqual([]);
+  });
+  it('gives up when the bus or the stop is off the path, or there is no path', () => {
+    expect(busPathToStop(trip, [34.78, 32.09], [34.785, 32.07])).toBeNull();
+    expect(busPathToStop(trip, [34.775, 32.07], [34.785, 32.09])).toBeNull();
+    expect(busPathToStop(null, [34.775, 32.07], [34.785, 32.07])).toBeNull();
+  });
+});
+
+describe('addToTrail', () => {
+  it('keeps new positions, drops repeats and old ones', () => {
+    let t = addToTrail([], [34.77, 32.07]);
+    t = addToTrail(t, [34.77, 32.07]);
+    expect(t).toHaveLength(1);
+    for (let i = 1; i <= 5; i++) t = addToTrail(t, [34.77 + i * 0.001, 32.07], 3);
+    expect(t).toHaveLength(3);
+    expect(t[2][0]).toBeCloseTo(34.775, 6);
   });
 });
