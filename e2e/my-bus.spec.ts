@@ -40,8 +40,6 @@ async function stubStop(page: Page, asked: string[]) {
 
 test.beforeEach(async ({ page, context }) => {
   await stubNetwork(page);
-  // The transit layer is on, as for someone who rides buses: navigation still hides the others.
-  await page.addInitScript(() => localStorage.setItem('nm:mapLayers', JSON.stringify({ transit: true })));
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation(START);
 });
@@ -105,7 +103,7 @@ test('your bus in navigation: only it, prominent, with its road; the sheet opens
     }, id);
   await expect.poll(() => pathLen('tnav-bus-ahead')).toBeGreaterThan(2);
   await expect.poll(() => pathLen('tnav-bus-past')).toBeGreaterThan(2);
-  // No other live buses while navigating, and none fetched (the transit layer is on).
+  // No other live buses while navigating, and none fetched.
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { map: { getSource(id: string): unknown } }).map.getSource('live-vehicles'))).toBe(false);
   const strideBefore = stride.length;
   if (SHOTS) {

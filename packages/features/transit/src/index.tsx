@@ -2,10 +2,10 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { delayMinutes, formatClock, formatDeparture, type Departure, type LngLat, type Place, type PlaceDetails } from '@nm/core';
-import { back, defineFeature, Icon, LineChip, mapLayers, open, region, userLocation, type ViewProps } from '@nm/core/app';
+import { back, defineFeature, Icon, LineChip, open, region, userLocation, type ViewProps } from '@nm/core/app';
 import { tools, transitDeparturesTool } from '@nm/tools';
 import { isTransitStop } from './stops.ts';
-import { onLiveClick, setupLive, showArrivingBus, VehicleView } from './live.tsx';
+import { LiveTransitButton, onLiveClick, setupLive, showArrivingBus, showLiveTransit, VehicleView } from './live.tsx';
 
 /**
  * Public transport around you: next departures on a stop's place card, and a
@@ -162,11 +162,12 @@ export default defineFeature({
       icon: 'rss_feed',
       order: 31,
       run: () => {
-        mapLayers.value = { ...mapLayers.value, transit: true };
-        if (map.getZoom() < 14) map.easeTo({ zoom: 14, duration: 600 });
+        showLiveTransit();
         back();
       },
     });
+    // On the map only while live transit is on, to turn it off again.
+    ctx.registerSlot('controls', LiveTransitButton, 7);
     ctx.registerMenuItem({ id: 'departures', label: 'יציאות קרובות', icon: 'departure_board', order: 30, run: () => open({ kind: 'departures' }) });
   },
 });

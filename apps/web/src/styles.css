@@ -1275,6 +1275,9 @@ span.dep-locate { width: 40px; }
 .wx-particles { position: absolute; inset: 0; pointer-events: none; }
 /* Live ships */
 .ships-ctrl .icon { transform: none; }
+.transit-live-ctrl .icon { transform: none; }
+.layer-live { margin: 0 0 12px; }
+.layer-live .muted { margin: 6px 0 0; }
 .ship-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px var(--surface); }
 .ship-legend { margin: 8px 0 0; }
 .ship-legend .chip .ship-dot { margin-inline-end: 2px; }

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { back, defineFeature, Icon, layerSections, mapLayers, mapType, open, region, theme, type FeatureContext, type MapLayers, type MapTypePref, type ThemePref, type ViewProps } from '@nm/core/app';
+import { back, defineFeature, Icon, layerSections, liveTransit, mapLayers, mapType, open, region, theme, type FeatureContext, type MapLayers, type MapTypePref, type ThemePref, type ViewProps } from '@nm/core/app';
 import { addAirLayers, AirLegend, airOn, hasAir, refreshAir } from './air.tsx';
 import { AtlasIncidentView, AtlasNote, atlasConfigured, atlasInView, atlasState, initAtlas, setAtlasRunning } from './atlas.tsx';
 import { currentTraffic, hasTraffic, onTrafficClick, PROVIDER_NAME, syncTraffic, TrafficIncidentView, trafficOn, TrafficToggle } from './traffic.tsx';
@@ -93,7 +93,14 @@ function LayersView(_: ViewProps) {
       </div>
       {hasTraffic() && trafficOn.value && !(atlasState.value.kind === 'ok' && atlasInView.value) && <TrafficNote />}
       {atlasConfigured() && trafficOn.value && <AtlasNote />}
-      {mapLayers.value.transit && <p class="muted small">עם השכבה הזו מוצגים גם אוטובוסים ורכבות בזמן אמת (מזום קרוב, הקישו על רכב לפרטים). בישראל האוטובוסים במיקום ה-GPS שדיווחו, בשאר המקומות במיקום משוער לפי זמני הנסיעה.</p>}
+      <div class="layer-live">
+        <button class="chip" aria-pressed={liveTransit.value} onClick={() => (liveTransit.value = !liveTransit.value)}>
+          <Icon name="rss_feed" size={18} /> {liveTransit.value ? 'הסתרת תחבורה בזמן אמת' : 'הצגת תחבורה בזמן אמת'}
+        </button>
+        <p class="muted small">
+          אוטובוסים ורכבות בזמן אמת מזום קרוב, עד שמכבים אותם (הקישו על רכב לפרטים). בישראל במיקום ה-GPS שהאוטובוסים דיווחו, בשאר המקומות במיקום משוער לפי זמני הנסיעה. בניווט בתחבורה ציבורית מוצג תמיד האוטובוס שלכם.
+        </p>
+      </div>
       <AirLegend />
       {layerSections.value.map(({ id, Component }) => (
         <Component key={id} />

@@ -20,14 +20,18 @@ const vehicles = (page: import('@playwright/test').Page) =>
     return [...new Set(map.querySourceFeatures('live-vehicles').map((f) => String(f.properties.line)))].sort();
   });
 
-test('live transit: GPS buses and a moving tram appear with the transit layer, and a bus opens its card', async ({ page }) => {
+test('live transit: GPS buses and a moving tram appear when turned on, and a bus opens its card', async ({ page }) => {
   test.setTimeout(90_000);
   const stride: string[] = [];
   page.on('request', (r) => r.url().includes('open-bus-stride-api') && stride.push(r.url()));
   // Centred a little west so bus 18 is not under the left column of map buttons on phones.
   await page.goto('./#15/32.076/34.7805');
   await page.getByRole('button', { name: 'שכבות' }).click();
-  await page.getByRole('button', { name: 'תחבורה ציבורית' }).click();
+  await page.getByRole('button', { name: 'תחבורה ציבורית', exact: true }).click();
+  // The transit lines alone show no vehicles: live transit is its own switch.
+  await page.waitForTimeout(1000);
+  expect(stride).toEqual([]);
+  await page.getByRole('button', { name: 'הצגת תחבורה בזמן אמת' }).click();
   // Two GPS buses (lines 18, 25) and the light rail from Transitous; the timetable bus is dropped where GPS exists.
   await expect.poll(() => vehicles(page), { timeout: 15_000 }).toEqual(['18', '25', 'R']);
   expect(stride.some((u) => u.includes('/siri_vehicle_locations/list'))).toBe(true);
@@ -58,10 +62,34 @@ test('live transit: GPS buses and a moving tram appear with the transit layer, a
   await expect(page.getByRole('button', { name: 'מפסיקים לעקוב' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('live transit: nothing is fetched while the transit layer is off', async ({ page }) => {
+test('live transit is off at launch, even for someone who had it on, and the map button turns it off', async ({ page }) => {
   const live: string[] = [];
   page.on('request', (r) => (r.url().includes('open-bus-stride-api') || r.url().includes('/map/trips')) && live.push(r.url()));
+  // Saved before live transit had its own switch: the transit layer was left on for good.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {
+      localStorage.setItem('nm:mapLayers', JSON.stringify({ transit: true, bike: false, buildings3d: true }));
+      sessionStorage.setItem('seeded', '1');
+    }
+  });
   await page.goto('./#15/32.076/34.783');
+  await expect(page.getByRole('button', { name: 'שכבות' })).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(live).toEqual([]);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nm:mapLayers') ?? '{}').transit)).toBe(false);
+  await expect(page.getByRole('button', { name: 'הסתרת תחבורה בזמן אמת' })).toHaveCount(0);
+
+  // Turned on from the menu: vehicles come, and a map button turns them off again.
+  await page.getByRole('button', { name: 'תפריט' }).click();
+  await page.getByRole('button', { name: 'תחבורה ציבורית בזמן אמת' }).click();
+  await expect.poll(() => vehicles(page), { timeout: 15_000 }).toContain('18');
+  await page.getByRole('button', { name: 'הסתרת תחבורה בזמן אמת' }).click();
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { map: MapLike }).map.getSource('live-vehicles'))).toBe(false);
+  await expect(page.getByRole('button', { name: 'הסתרת תחבורה בזמן אמת' })).toHaveCount(0);
+
+  // Not remembered: a reload starts with it off.
+  live.length = 0;
+  await page.reload();
   await expect(page.getByRole('button', { name: 'שכבות' })).toBeVisible();
   await page.waitForTimeout(1500);
   expect(live).toEqual([]);
@@ -87,6 +115,9 @@ test('live arrivals: a stop shows when each bus arrives, and the bus can be show
   await rows.first().getByRole('button', { name: 'איפה קו 18 עכשיו' }).click();
   await expect(page.getByText(/מגיע לדיזנגוף סנטר בעוד [23] דק׳/)).toBeVisible();
   await expect.poll(() => vehicles(page), { timeout: 15_000 }).toContain('18');
+  // That turned live transit on only for this bus: closing its card turns it off again.
+  await page.getByRole('region', { name: 'לוח מידע' }).getByRole('button', { name: 'חזרה' }).click();
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { map: MapLike }).map.getSource('live-vehicles'))).toBe(false);
 });
 
 test('live arrivals go through the relay when one is set (curlbus has no CORS)', async ({ page }) => {
