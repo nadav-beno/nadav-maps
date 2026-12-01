@@ -63,6 +63,8 @@ test('live transit: GPS buses and a moving tram appear when turned on, and a bus
 });
 
 test('live transit is off at launch, even for someone who had it on, and the map button turns it off', async ({ page }) => {
+  // Three loads and live vehicles: phone runners in CI need longer than the default 30 s.
+  test.setTimeout(90_000);
   const live: string[] = [];
   page.on('request', (r) => (r.url().includes('open-bus-stride-api') || r.url().includes('/map/trips')) && live.push(r.url()));
   // Saved before live transit had its own switch: the transit layer was left on for good.
