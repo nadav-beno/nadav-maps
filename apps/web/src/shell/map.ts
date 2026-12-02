@@ -2,7 +2,7 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { effect, signal } from '@preact/signals';
-import { REGIONS, regionAt, type BBox, type ProviderConfig, type UrlState } from '@nm/core';
+import { REGIONS, regionAt, satelliteTileSize as satelliteTileSizeFor, type BBox, type ProviderConfig, type UrlState } from '@nm/core';
 import mlcontour from 'maplibre-contour';
 import { basemapOffline, isDark, load, mapLayers, mapType, region, save, toast, worldUrl } from '@nm/core/app';
 import { dispatchClick, dispatchLongPress, runStyleHooks } from './registry.ts';
@@ -50,7 +50,8 @@ export function createMap(container: HTMLElement, cfg: ProviderConfig, initial: 
   // Satellite always uses the dark-palette images (light labels over the photo); bright is always light.
   const imageThemeOf = (): 'light' | 'dark' => (mapType.value === 'satellite' ? 'dark' : mapType.value === 'bright' ? 'light' : theme());
   const contours = contourTiles(cfg.terrain);
-  const sources = { ...cfg, places: placesSourceUrl(cfg.places), contours };
+  const satelliteTileSize = satelliteTileSizeFor(globalThis.devicePixelRatio || 1);
+  const sources = { ...cfg, places: placesSourceUrl(cfg.places), contours, satelliteTileSize };
   const local = localPlaces(cfg);
   const style = () => {
     const l = mapLayers.value;

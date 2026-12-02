@@ -541,6 +541,21 @@ test.describe('navigation mode', () => {
   });
 });
 
+test('day/night theme: light by day, dark after sunset where you are', async ({ page }) => {
+  // 22:00 in Israel (no location yet: the region's centre decides).
+  await page.clock.install({ time: new Date('2026-12-02T20:00:00Z') });
+  await page.addInitScript(() => localStorage.setItem('nm:theme', '"sun"'));
+  await page.goto('./');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // Morning: the theme follows within a minute, without a reload.
+  await page.clock.setSystemTime(new Date('2026-12-03T07:00:00Z'));
+  await page.clock.runFor(61_000);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: 'תפריט' }).click();
+  await page.getByRole('button', { name: 'הגדרות', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'יום/לילה' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('dark mode and units from settings persist across reloads', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'תפריט' }).click();

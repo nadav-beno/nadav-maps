@@ -34,7 +34,8 @@ function Header({ title }: { title: string }) {
 
 function SettingsView(_: ViewProps) {
   const themes: { id: ThemePref; label: string }[] = [
-    { id: 'system', label: 'אוטומטי' },
+    { id: 'sun', label: 'יום/לילה' },
+    { id: 'system', label: 'כמו בטלפון' },
     { id: 'light', label: 'בהיר' },
     { id: 'dark', label: 'כהה' },
   ];

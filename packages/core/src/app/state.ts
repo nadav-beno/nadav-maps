@@ -4,6 +4,7 @@ import type { Place } from '../types.ts';
 import type { Units } from '../format.ts';
 import { DEFAULT_PROVIDERS, type ProviderConfig } from '../config.ts';
 import { load, save } from './storage.ts';
+import { isNight } from '../nav.ts';
 
 /** A screen in the side panel / bottom sheet. Features register a component per `kind`. */
 export interface View {
@@ -12,7 +13,8 @@ export interface View {
 }
 
 export type SheetSize = 'peek' | 'half' | 'full';
-export type ThemePref = 'system' | 'light' | 'dark';
+/** 'sun': light by day, dark from sunset to sunrise where you are; 'system': follow the phone. */
+export type ThemePref = 'sun' | 'system' | 'light' | 'dark';
 
 export interface UserLocation {
   lng: number;
@@ -29,11 +31,38 @@ if (typeof matchMedia === 'function') {
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => (systemDark.value = e.matches));
 }
 
-export const theme = signal<ThemePref>(load<ThemePref>('theme', 'system'));
+/**
+ * Until 2026-12 "אוטומטי" meant following the phone ('system'). It now means day/night by the
+ * sun, so a stored 'system' from before that (no 'theme2' marker) moves to 'sun' once.
+ */
+function initialTheme(): ThemePref {
+  const stored = load<ThemePref | null>('theme', null);
+  if (!load('theme2', false)) {
+    save('theme2', true);
+    if (stored === null || stored === 'system') return 'sun';
+  }
+  return stored ?? 'sun';
+}
+export const theme = signal<ThemePref>(initialTheme());
 theme.subscribe((v) => save('theme', v));
 /** Set by navigation at night (auto night mode) to darken the map whatever the theme. */
 export const forceDark = signal(false);
-export const isDark = computed(() => forceDark.value || (theme.value === 'system' ? systemDark.value : theme.value === 'dark'));
+
+/** Ticks every minute so the day/night theme follows the clock. */
+const minute = signal(Date.now());
+if (typeof setInterval === 'function') setInterval(() => (minute.value = Date.now()), 60_000);
+/** Night where you are (your location, else the region's centre): sun more than 2° below the horizon. */
+export const nightNow = computed(() => {
+  const at = new Date(minute.value);
+  const u = userLocation.value;
+  const [lng, lat] = u ? [u.lng, u.lat] : region.value.center;
+  return isNight(lng, lat, at);
+});
+export const isDark = computed(() => {
+  if (forceDark.value) return true;
+  const t = theme.value;
+  return t === 'sun' ? nightNow.value : t === 'system' ? systemDark.value : t === 'dark';
+});
 
 /**
  * Incognito: while on, nothing the user does is remembered on the device (search history,

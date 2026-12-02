@@ -141,6 +141,14 @@ export async function stubGeodata(page: Page, opts: { places?: boolean } = {}): 
 export async function stubNetwork(page: Page): Promise<void> {
   // The "why we ask for your location" card shows once; tests that cover it clear this.
   await page.addInitScript(() => localStorage.setItem('nm:location:explained', 'true'));
+  // The day/night theme follows the real clock; tests follow the emulated color scheme instead
+  // (unless a test already chose a theme).
+  await page.addInitScript(() => {
+    if (localStorage.getItem('nm:theme2') === null) {
+      localStorage.setItem('nm:theme2', 'true');
+      if (localStorage.getItem('nm:theme') === null) localStorage.setItem('nm:theme', '"system"');
+    }
+  });
   // Anything else external fails fast. (Registered first: later routes take priority.)
   await page.route(/^https:\/\/(?!localhost)/, (r) => r.abort());
   // No local geodata unless a test opts in with stubGeodata: the other tests exercise Photon/Overpass.

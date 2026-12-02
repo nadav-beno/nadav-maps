@@ -3,7 +3,7 @@ import type {
   LayerSpecification,
   StyleSpecification,
 } from 'maplibre-gl';
-import { BASEMAP_SOURCE, COUNTRY_NAMES, localPlacesSource, MERGED_TERRITORIES, OVERTURE_SOURCE, PROMINENT_GROUPS, type BBox } from '@nm/core';
+import { BASEMAP_SOURCE, COUNTRY_NAMES, localPlacesSource, MERGED_TERRITORIES, OVERTURE_SOURCE, PROMINENT_GROUPS, satelliteSource, type BBox } from '@nm/core';
 import { POI_GROUPS, overtureCategoriesIn, overtureColorExpression, overtureIconExpression, poiIconExpression, poiColorExpression } from './poi.ts';
 
 /**
@@ -31,6 +31,10 @@ export interface BasemapSources {
   localPlaces?: { region: string; url: string; bbox: BBox }[];
   /** Satellite raster XYZ template, used by the "satellite" map type. */
   satellite?: string;
+  /** ArcGIS key: satellite from Esri World Imagery instead of Sentinel-2 (see core satellite.ts). */
+  satelliteKey?: string;
+  /** Raster tile size for the satellite photos (128 on sharp screens: one zoom level deeper). */
+  satelliteTileSize?: number;
   /** Contour line vector tile template (generated from the elevation tiles), for "terrain". */
   contours?: string;
 }
@@ -875,12 +879,13 @@ export function buildStyle(theme: 'light' | 'dark', src: BasemapSources, lang = 
   }
   let out = layers;
   if (satellite) {
+    const sat = satelliteSource(src.satellite, src.satelliteKey)!;
     sources.satellite = {
       type: 'raster',
-      tiles: [src.satellite!],
-      tileSize: 256,
-      maxzoom: 15,
-      attribution: '<a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless</a> by EOX (Copernicus Sentinel data 2016)',
+      tiles: [sat.tiles],
+      tileSize: src.satelliteTileSize ?? 256,
+      maxzoom: sat.maxzoom,
+      attribution: sat.attribution,
     };
     out = layers.filter((l) => !GROUND.has(l.id));
     out.splice(1, 0, { id: 'satellite', type: 'raster', source: 'satellite', paint: { 'raster-fade-duration': 150 } });

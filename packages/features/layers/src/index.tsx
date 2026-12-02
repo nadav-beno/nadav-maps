@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
-import { back, defineFeature, Icon, layerSections, liveTransit, mapLayers, mapType, open, region, theme, type FeatureContext, type MapLayers, type MapTypePref, type ThemePref, type ViewProps } from '@nm/core/app';
+import { satelliteSource } from '@nm/core';
+import { back, defineFeature, Icon, layerSections, liveTransit, mapLayers, mapType, open, providers, region, theme, type FeatureContext, type MapLayers, type MapTypePref, type ThemePref, type ViewProps } from '@nm/core/app';
 import { addAirLayers, AirLegend, airOn, hasAir, refreshAir } from './air.tsx';
 import { AtlasIncidentView, AtlasNote, atlasConfigured, atlasInView, atlasState, initAtlas, setAtlasRunning } from './atlas.tsx';
 import { currentTraffic, hasTraffic, onTrafficClick, PROVIDER_NAME, syncTraffic, TrafficIncidentView, trafficOn, TrafficToggle } from './traffic.tsx';
@@ -18,7 +19,7 @@ const TYPES: { id: MapTypePref; label: string }[] = [
 const THEMES: { id: ThemePref; label: string; icon: string }[] = [
   { id: 'light', label: 'בהיר', icon: 'light_mode' },
   { id: 'dark', label: 'כהה', icon: 'dark_mode' },
-  { id: 'system', label: 'אוטומטי', icon: 'brightness_auto' },
+  { id: 'sun', label: 'יום/לילה', icon: 'brightness_auto' },
 ];
 
 const DETAILS: { id: keyof MapLayers; label: string; thumb: string }[] = [
@@ -107,7 +108,9 @@ function LayersView(_: ViewProps) {
       ))}
       {mapType.value === 'satellite' && (
         <p class="muted small">
-          תצלומי לוויין Sentinel-2 (רזולוציה של 10 מטר לפיקסל): מתאימים למבט על אזורים, לא לזיהוי בתים. תצלומים מפורטים יותר דורשים רישיון בתשלום.
+          {satelliteSource(providers.value.satellite, providers.value.satelliteKey)?.detailed
+            ? 'תצלומי אוויר ולוויין מפורטים של Esri, עד רמת הבית הבודד.'
+            : 'תצלומי לוויין Sentinel-2 (רזולוציה של 10 מטר לפיקסל): מתאימים למבט על אזורים, לא לזיהוי בתים.'}
         </p>
       )}
       {mapType.value === 'bright' && <p class="muted small">מפה צבעונית בניגודיות גבוהה, נוחה לקריאה גם בשמש חזקה. תמיד בהירה, גם כשהאפליקציה במצב כהה.</p>}
