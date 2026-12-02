@@ -19,9 +19,12 @@ export type RoadAlertKind =
   | 'hazard'
   | 'stopped_vehicle'
   | 'closure'
-  | 'roadworks';
+  | 'roadworks'
+  | 'rail_crossing'
+  | 'speed_bump';
 
-export type RoadAlertGroup = 'cameras' | 'police' | 'hazards';
+/** `road`: what the road itself has (railway crossings, speed bumps), from OpenStreetMap. */
+export type RoadAlertGroup = 'cameras' | 'police' | 'hazards' | 'road';
 
 export interface RoadAlertKindInfo {
   label: string;
@@ -48,6 +51,8 @@ export const ROAD_ALERT_KINDS: Record<RoadAlertKind, RoadAlertKindInfo> = {
   stopped_vehicle: { label: 'רכב עומד בשוליים', spoken: 'רכב עומד', icon: 'car_repair', color: '#e37400', group: 'hazards', reportable: true, ttlMin: 60 },
   closure: { label: 'כביש חסום', spoken: 'כביש חסום', icon: 'block', color: '#9e1c1a', group: 'hazards', reportable: true, ttlMin: 12 * 60 },
   roadworks: { label: 'עבודות בכביש', spoken: 'עבודות בכביש', icon: 'construction', color: '#e37400', group: 'hazards', reportable: false, ttlMin: 12 * 60 },
+  rail_crossing: { label: 'מעבר מסילת רכבת', spoken: 'מעבר מסילת רכבת', icon: 'railway_alert', color: '#b06000', group: 'road', reportable: false, ttlMin: 60 * 24 * 365 },
+  speed_bump: { label: 'במפר', spoken: 'במפר', icon: 'road', color: '#5f6368', group: 'road', reportable: false, ttlMin: 60 * 24 * 365 },
 };
 
 export const ROAD_ALERT_KIND_IDS = Object.keys(ROAD_ALERT_KINDS) as RoadAlertKind[];
@@ -108,7 +113,8 @@ export function alertsOnRoute(alerts: RoadAlert[], geometry: LngLat[], cum: numb
   const out: AlertOnRoute[] = [];
   for (const a of alerts) {
     const snap = snapToLine(a.point, geometry, 0);
-    if (snap.distanceM > corridorM) continue;
+    // Bumps and crossings sit on the road itself: a tight corridor keeps the side street's out.
+    if (snap.distanceM > (ROAD_ALERT_KINDS[a.kind]?.group === 'road' ? Math.min(corridorM, 12) : corridorM)) continue;
     const i = snap.index;
     if (a.heading !== undefined && i < geometry.length - 1 && headingDiff(a.heading, bearing(geometry[i], geometry[i + 1])) > 60) continue;
     const alongM = cum[i] + distance(geometry[i], snap.point);
@@ -125,9 +131,13 @@ export function alertsOnRoute(alerts: RoadAlert[], geometry: LngLat[], cum: numb
   return out.sort((x, y) => x.alongM - y.alongM);
 }
 
-/** How far ahead to warn: about 20 s at the current speed, between 250 m and 900 m (cameras 300 m+). */
+/**
+ * How far ahead to warn: about 20 s at the current speed, between 250 m and 900 m (cameras 300 m+).
+ * Speed bumps and railway crossings are close and many: about 8 s, 80 m to 300 m.
+ */
 export function warnDistanceM(kind: RoadAlertKind, speedMs: number | null | undefined): number {
   const v = speedMs && speedMs > 0 ? speedMs : 14;
+  if (ROAD_ALERT_KINDS[kind].group === 'road') return Math.round(Math.min(300, Math.max(80, v * 8)));
   const min = ROAD_ALERT_KINDS[kind].group === 'cameras' ? 300 : 250;
   return Math.round(Math.min(900, Math.max(min, v * 20)));
 }
@@ -144,6 +154,14 @@ export function nextAlertAhead(list: AlertOnRoute[], doneM: number, muted: Reado
 /** Inside an average-speed section right now. */
 export function sectionAt(list: AlertOnRoute[], doneM: number): AlertOnRoute | null {
   return list.find((a) => a.kind === 'average_speed' && a.endAlongM !== undefined && doneM >= a.alongM && doneM <= a.endAlongM) ?? null;
+}
+
+/**
+ * Speak this alert? Speed bumps only when driving fast enough to matter (over 35 km/h): in town
+ * they come every block and the card is enough. Everything else is spoken.
+ */
+export function speaksAlert(kind: RoadAlertKind, speedMs: number | null | undefined): boolean {
+  return kind !== 'speed_bump' || (speedMs ?? 0) * 3.6 > 35;
 }
 
 /** "מצלמת מהירות בעוד 400 מטר, מהירות מותרת 90". */

@@ -115,12 +115,12 @@ export function hereRouteSummary(data: HereRouteResponse): TrafficTime | null {
  * Live-traffic travel time for a car route, leaving now. With `geometry` (the route we show),
  * HERE is led along it by pass-through points so it times that very line.
  */
-export async function hereTrafficTime(ctx: ToolContext, waypoints: LngLat[], geometry?: LngLat[]): Promise<TrafficTime | null> {
+export async function hereTrafficTime(ctx: ToolContext, waypoints: LngLat[], geometry?: LngLat[], departAt?: Date): Promise<TrafficTime | null> {
   const key = requireKey(ctx);
   const line = geometry && geometry.length >= 2 ? geometry : undefined;
   const origin = line ? line[0] : waypoints[0];
   const destination = line ? line[line.length - 1] : waypoints[waypoints.length - 1];
   const via = line ? herePassPoints(line, waypoints.slice(1, -1)) : waypoints.slice(1, -1);
-  const data = await here<HereRouteResponse>(ctx, hereRouteUrl(key, origin, destination, via));
+  const data = await here<HereRouteResponse>(ctx, hereRouteUrl(key, origin, destination, via, departAt && departAt.getTime() > Date.now() ? departAt : new Date()));
   return hereRouteSummary(data);
 }

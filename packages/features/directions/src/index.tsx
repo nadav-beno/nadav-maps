@@ -58,6 +58,7 @@ import {
   userLocation,
   type ViewProps,
 } from '@nm/core/app';
+import { LeavePlanner } from './leave.tsx';
 import { categoryLabel, getDirections, reverseGeocode, searchNearby, searchPlaces, tools, trafficTravelTime, transitDeparturesTool, transitDirections } from '@nm/tools';
 
 type Endpoint = { kind: 'me' } | { kind: 'place'; place: Place } | null;
@@ -1218,6 +1219,9 @@ function DirectionsView(_: ViewProps) {
             </li>
           ))}
         </ul>
+      )}
+      {!loading.value && r && (r.mode === 'car' || r.mode === 'motorcycle') && (
+        <LeavePlanner route={r} waypoints={[r.geometry[0], ...viaCoords(), r.geometry[r.geometry.length - 1]]} destName={destination?.name ?? 'היעד'} />
       )}
       {!loading.value && transit && <NoServiceNote its={its} />}
       {!loading.value && transit && its.length > 0 && (

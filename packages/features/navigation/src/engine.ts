@@ -92,3 +92,44 @@ export function promptDue(mode: Route['mode'], toNextM: number, said: Set<number
   }
   return null;
 }
+
+/**
+ * How much of line `b` runs along line `a`: the share of points sampled every ~`stepM` meters on b
+ * that lie within `withinM` of a. 1 = the same road, near 0 = another way altogether.
+ */
+export function overlapShare(a: LngLat[], b: LngLat[], withinM = 40, stepM = 100): number {
+  if (a.length < 2 || b.length < 2) return 0;
+  // Points every stepM meters along b (interpolated, so long straight segments count by length).
+  const pts: LngLat[] = [];
+  let carry = 0;
+  for (let i = 1; i < b.length; i++) {
+    const len = distance(b[i - 1], b[i]);
+    let at = carry;
+    while (at < len) {
+      const t = at / len;
+      pts.push([b[i - 1][0] + (b[i][0] - b[i - 1][0]) * t, b[i - 1][1] + (b[i][1] - b[i - 1][1]) * t]);
+      at += stepM;
+    }
+    carry = at - len;
+  }
+  pts.push(b[b.length - 1]);
+  let near = 0;
+  for (const p of pts) if (snapToLine(p, a, 0).distanceM <= withinM) near++;
+  return near / pts.length;
+}
+
+/**
+ * A faster way, Waze-style: among other routes timed with live traffic, the quickest one that saves
+ * at least `minSaveS` seconds and a tenth of the current time, and that really is another way
+ * (under 85% on the current road). Null = stay on the current route.
+ */
+export function fasterRoute<T extends { geometry: LngLat[] }>(current: { geometry: LngLat[]; trafficS: number }, options: { route: T; trafficS: number }[], minSaveS = 180): { route: T; trafficS: number; savesS: number } | null {
+  let best: { route: T; trafficS: number; savesS: number } | null = null;
+  for (const o of options) {
+    const saves = current.trafficS - o.trafficS;
+    if (saves < Math.max(minSaveS, current.trafficS * 0.1)) continue;
+    if (overlapShare(current.geometry, o.route.geometry) > 0.85) continue;
+    if (!best || o.trafficS < best.trafficS) best = { ...o, savesS: Math.round(saves) };
+  }
+  return best;
+}

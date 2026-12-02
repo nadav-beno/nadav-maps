@@ -35,9 +35,10 @@ node --experimental-strip-types "$ROOT/scripts/geodata/regions.ts" | while read 
 
   node --experimental-strip-types "$ROOT/scripts/geodata/build.ts" --region "$id" \
     --input "$WORK/$id.geojsonseq" --out "$OUT/$id" --source "$url${stamp:+ ($stamp)}"
-  # Enforcement cameras for the road alerts in navigation (after build.ts, which empties the folder).
+  # Enforcement cameras, railway crossings and speed bumps for the road alerts in navigation (after build.ts, which empties the folder).
   # Not fatal: without the file, navigation just has no camera alerts.
-  { osmium tags-filter "$pbf" n/highway=speed_camera r/type=enforcement --overwrite -o "$WORK/$id.cams.osm.pbf" &&
+  { osmium tags-filter "$pbf" n/highway=speed_camera r/type=enforcement n/railway=level_crossing \
+      n/traffic_calming=bump,hump,table,cushion,speed_bump,speed_hump --overwrite -o "$WORK/$id.cams.osm.pbf" &&
     osmium cat "$WORK/$id.cams.osm.pbf" -f opl --overwrite -o "$WORK/$id.cams.opl" &&
     node --experimental-strip-types "$ROOT/scripts/geodata/cameras.ts" \
       --input "$WORK/$id.cams.opl" --out "$OUT/$id/cameras.json" --source "$url${stamp:+ ($stamp)}"; } ||

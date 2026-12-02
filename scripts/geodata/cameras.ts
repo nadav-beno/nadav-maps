@@ -1,10 +1,12 @@
 /**
  * Enforcement cameras from OpenStreetMap for the road alerts in navigation: speed cameras
  * (highway=speed_camera nodes) and enforcement relations (type=enforcement: maxspeed,
- * traffic_signals, average_speed), written as `<out>/cameras.json` (CameraFile in
- * packages/core/src/road-alerts.ts). Input is OPL from
+ * traffic_signals, average_speed), plus what the road itself has: railway level crossings
+ * (railway=level_crossing) and speed bumps (traffic_calming=bump/hump/table/cushion nodes),
+ * written as `<out>/cameras.json` (CameraFile in packages/core/src/road-alerts.ts). Input is OPL from
  *
- *   osmium tags-filter x.osm.pbf n/highway=speed_camera r/type=enforcement -o cams.osm.pbf
+ *   osmium tags-filter x.osm.pbf n/highway=speed_camera r/type=enforcement n/railway=level_crossing \
+ *     n/traffic_calming=bump,hump,table,cushion,speed_bump,speed_hump -o cams.osm.pbf
  *   osmium cat cams.osm.pbf -f opl -o cams.opl
  *
  * (tags-filter keeps the members of the relations, and the nodes of member ways, so every
@@ -93,6 +95,9 @@ const ENFORCEMENT_KIND: Record<string, RoadAlertKind> = {
   average_speed: 'average_speed',
 };
 
+/** traffic_calming values that make you slow down on the spot (not chicanes, islands or chokers). */
+const BUMPS = new Set(['bump', 'hump', 'table', 'cushion', 'speed_bump', 'speed_hump']);
+
 const round = (p: LngLat): LngLat => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6];
 
 export function buildCameras(text: string, built: string, source?: string): CameraFile {
@@ -134,6 +139,15 @@ export function buildCameras(text: string, built: string, source?: string): Came
     cameras.push({ id: `osm:r${r.id}`, k: kind, p: round(p), ...(maxspeed ? { s: maxspeed } : {}), ...(h !== undefined ? { h } : {}) });
   }
   for (const n of nodes.values()) {
+    // Road features: both ways, no limit.
+    if (n.tags.railway === 'level_crossing') {
+      cameras.push({ id: `osm:n${n.id}`, k: 'rail_crossing', p: round(n.p) });
+      continue;
+    }
+    if (BUMPS.has(n.tags.traffic_calming ?? '')) {
+      cameras.push({ id: `osm:n${n.id}`, k: 'speed_bump', p: round(n.p) });
+      continue;
+    }
     if (n.tags.highway !== 'speed_camera' || devices.has(n.id)) continue;
     // A node's `direction` is often the way the camera looks, not the way traffic goes: warn both ways.
     const maxspeed = parseMaxspeed(n.tags.maxspeed);

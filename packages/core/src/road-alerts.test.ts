@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertsOnRoute, cumulativeM, averageKmh, camerasToAlerts, headingDiff, incidentAlertKind, nextAlertAhead, routeBoxes, sectionAt, spokenAlert, warnDistanceM, type RoadAlert } from './road-alerts.ts';
+import { alertsOnRoute, cumulativeM, averageKmh, camerasToAlerts, headingDiff, incidentAlertKind, nextAlertAhead, routeBoxes, sectionAt, speaksAlert, spokenAlert, warnDistanceM, type RoadAlert } from './road-alerts.ts';
 import type { LngLat } from './types.ts';
 
 // A straight road going east along latitude 32, about 940 m per 0.01°.
@@ -46,6 +46,17 @@ describe('road alerts', () => {
     expect(warnDistanceM('speed_camera', 5)).toBe(300);
     expect(warnDistanceM('police', 25)).toBe(500);
     expect(warnDistanceM('police', 60)).toBe(900);
+  });
+
+  it('keeps bumps and crossings to the road itself, warns about them close, speaks bumps only when fast', () => {
+    const bump = (id: string, point: LngLat): RoadAlert => ({ id, kind: 'speed_bump', source: 'osm', point });
+    // 20 m off the line (a side street): a camera would count, a bump does not.
+    expect(alertsOnRoute([bump('side', [34.79, 32.00018]), bump('on', [34.795, 32.00003])], road, cum).map((a) => a.id)).toEqual(['on']);
+    expect(warnDistanceM('speed_bump', 5)).toBe(80);
+    expect(warnDistanceM('rail_crossing', 25)).toBe(200);
+    expect(speaksAlert('speed_bump', 8)).toBe(false);
+    expect(speaksAlert('speed_bump', 15)).toBe(true);
+    expect(speaksAlert('rail_crossing', 5)).toBe(true);
   });
 
   it('says it in Hebrew with the limit', () => {

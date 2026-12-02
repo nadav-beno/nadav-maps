@@ -548,13 +548,19 @@ export const trafficTravelTime = defineTool({
   name: 'traffic_travel_time',
   title: 'זמן נסיעה עם תנועה',
   description:
-    'Travel time by car with live traffic (HERE or TomTom, by region and configured keys) for a route: the time, the time without traffic and the delay, in seconds. Pass the route geometry from get_directions to time that exact route. Needs a configured key.',
+    'Travel time by car with live traffic (HERE or TomTom, by region and configured keys) for a route: the time, the time without traffic and the delay, in seconds. Pass the route geometry from get_directions to time that exact route, and departAt to time it with the traffic expected at a later departure. Needs a configured key.',
   input: z.object({
     waypoints: z.array(point).min(2).max(10).describe('[[lng, lat], ...] origin first, destination last'),
     geometry: z.array(point).max(5000).optional().describe('The route line to time, [[lng, lat], ...]'),
+    departAt: z.string().datetime({ offset: true }).optional().describe('Leave at this time (ISO 8601) instead of now: predicted traffic'),
   }),
   run: (input, ctx) =>
-    (trafficAt(ctx, input.waypoints[0] as LngLat) === 'here' ? hereTrafficTime : tomtomTrafficTime)(ctx, input.waypoints as LngLat[], input.geometry as LngLat[] | undefined),
+    (trafficAt(ctx, input.waypoints[0] as LngLat) === 'here' ? hereTrafficTime : tomtomTrafficTime)(
+      ctx,
+      input.waypoints as LngLat[],
+      input.geometry as LngLat[] | undefined,
+      input.departAt ? new Date(input.departAt) : undefined,
+    ),
 });
 
 export const roadAlerts = defineTool({

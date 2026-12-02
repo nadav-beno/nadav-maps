@@ -35,6 +35,7 @@ two_wheeler toll add_road drag_indicator bolt straight mic favorite label north_
 sunny partly_cloudy_day partly_cloudy_night cloud moon_stars rainy_light rainy_heavy weather_snowy thunderstorm weather_mix water_drop humidity_percentage compress wb_twilight thermostat umbrella pause bedtime waves satellite
 group person_add person_remove share_location notifications notifications_active battery_full battery_charging_full battery_2_bar battery_alert send pin_drop waving_hand sync_alt
 videocam campaign thumb_up thumb_down
+railway_alert road streetview panorama_photosphere 360 download_for_offline offline_pin cloud_download alarm alarm_add event_available record_voice_over summarize directions_car moped local_shipping electric_car fast_forward storage crop_free
 brightness_auto explore my_location mobile_arrow_right qr_code_2 grid_4x4 menu_book table_restaurant wifi smoke_free payments eco room_service travel_explore verified
 `.trim().split(/\s+/);
 // Icons drawn filled (selected / solid look), as Google does for these.

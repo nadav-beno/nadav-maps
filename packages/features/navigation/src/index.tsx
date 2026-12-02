@@ -13,7 +13,9 @@ import {
   lanesAt,
   maneuverIcon,
   openAt,
+  regionAt,
   speedLimitAt,
+  trafficProvider,
   zoomForSpeed,
   type LngLat,
   type Place,
@@ -36,6 +38,7 @@ import {
   load,
   open,
   openNearbyResults,
+  providers,
   region,
   remove,
   requestLocation,
@@ -47,10 +50,13 @@ import {
   userLocation,
   type ViewProps,
 } from '@nm/core/app';
-import { getDirections, placeDetails, routeGuidance, searchAlongRoute, searchNearby, spokenInstruction, tools, transitDeparturesTool, transitTripTool, type AlongPlace } from '@nm/tools';
-import { cumulative, progressOn, promptDue, PROMPTS, type Progress } from './engine.ts';
+import { getDirections, placeDetails, routeGuidance, searchAlongRoute, searchNearby, spokenInstruction, tools, trafficTravelTime, transitDeparturesTool, transitTripTool, type AlongPlace } from '@nm/tools';
+import { cumulative, fasterRoute, progressOn, promptDue, PROMPTS, type Progress } from './engine.ts';
 import { setupTransitNav } from './transit.tsx';
-import { addAlertLayers, AlertCard, alertsForRoute, alertsProgress, AlertSettingsFields, reportOpen, ReportPanel, setupAlerts, stopAlerts } from './alerts.tsx';
+import { addAlertLayers, AlertCard, alertsAnnounced, alertsForRoute, alertsProgress, AlertSettingsFields, reportOpen, ReportPanel, setupAlerts, stopAlerts } from './alerts.tsx';
+import { addFix, isOver, newTrip, summarize, type TripStats, type TripSummary } from './trip.ts';
+import { chime, unlockSound } from './sound.ts';
+import { drawVehicle, VEHICLE_SIZE, vehiclePreview, VEHICLES, type VehicleId } from './vehicle.ts';
 
 interface NavState {
   route: Route;
@@ -66,6 +72,13 @@ interface NavState {
   guidance: RouteGuidance | null;
   /** "Closes soon after you arrive" and the like, for the destination. */
   arrivalNote: string | null;
+  /**
+   * Live traffic (HERE / TomTom key set): time with traffic over the route's own time for what is
+   * left, measured every few minutes; the ETA is scaled by it. Null = no traffic data.
+   */
+  trafficFactor: number | null;
+  /** A faster way found on the way, waiting for "switch" (Waze-style). */
+  offer: { route: Route; savesS: number } | null;
 }
 
 /** Navigation settings, kept on the device. */
@@ -75,8 +88,15 @@ export interface NavSettings {
   /** 3D heading-up (Google's default), flat heading-up, or flat north-up. */
   view: '3d' | '2d' | 'north';
   night: 'auto' | 'day' | 'night';
+  /** A chime when going over the speed limit (Waze's). */
+  speedChime: boolean;
+  /** What drives on the map (vehicle.ts). */
+  vehicle: VehicleId;
+  /** The device voice to speak with ('' = the first Hebrew one), and how fast. */
+  voiceName: string;
+  voiceRate: number;
 }
-const DEFAULT_SETTINGS: NavSettings = { voice: true, speedometer: true, view: '3d', night: 'auto' };
+const DEFAULT_SETTINGS: NavSettings = { voice: true, speedometer: true, view: '3d', night: 'auto', speedChime: true, vehicle: 'arrow', voiceName: '', voiceRate: 1 };
 const settings = signal<NavSettings>({ ...DEFAULT_SETTINGS, ...load<Partial<NavSettings>>('nav:settings', {}) });
 settings.subscribe((v) => save('nav:settings', v));
 
@@ -116,27 +136,43 @@ let saidFor = -1;
 let offCount = 0;
 let lastReroute = 0;
 let wakeLock: { release(): Promise<void> } | null = null;
+/** This drive's numbers, for the arrival card. */
+let trip: TripStats | null = null;
+const tripDone = signal<TripSummary | null>(null);
+let overNow = false;
+let lastChime = 0;
+let trafficTimer: ReturnType<typeof setTimeout> | null = null;
+let offerTimer: ReturnType<typeof setTimeout> | null = null;
 let simTimer: ReturnType<typeof setInterval> | null = null;
 let unsubLocation: (() => void) | null = null;
 
 // --- voice ---
 let voice: SpeechSynthesisVoice | undefined;
+/** The device's Hebrew voices (some phones have several), for the settings. */
+const hebrewVoices = signal<{ name: string; label: string }[]>([]);
 function pickVoice() {
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find((v) => v.lang === 'he-IL') ?? vs.find((v) => v.lang.startsWith('he'));
+  if (typeof speechSynthesis === 'undefined') return;
+  const vs = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('he') || v.lang.toLowerCase().startsWith('iw'));
+  hebrewVoices.value = vs.map((v) => ({ name: v.name, label: v.name.replace(/\s*\(.*\)\s*/, ' ').trim() || v.name }));
+  const want = settings.peek().voiceName;
+  voice = (want && vs.find((v) => v.name === want)) || vs.find((v) => v.lang === 'he-IL') || vs[0];
 }
-function speak(text: string) {
-  if (nav.peek()?.muted || !settings.peek().voice || typeof speechSynthesis === 'undefined') return;
+function say(text: string) {
+  if (typeof speechSynthesis === 'undefined') return;
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'he-IL';
     if (voice) u.voice = voice;
-    u.rate = 1;
+    u.rate = settings.peek().voiceRate || 1;
     speechSynthesis.speak(u);
   } catch {
     /* speech not available */
   }
+}
+function speak(text: string) {
+  if (nav.peek()?.muted || !settings.peek().voice) return;
+  say(text);
 }
 
 async function keepAwake() {
@@ -248,35 +284,18 @@ function drawPuck(s: NavState | null) {
   setGeoJSON(map, 'nav-puck', at && s ? { type: 'Feature', properties: { bearing: travelHeading(s) }, geometry: { type: 'Point', coordinates: at } } : EMPTY);
 }
 
-/** Google's blue navigation arrow with a white edge, drawn once per style. */
-function addPuckImage(m: MapLibreMap) {
-  if (m.hasImage('nav-puck')) return;
-  const size = 96;
+/** The navigation arrow (Google's blue one) or the car the user picked, drawn once per style. */
+function addPuckImage(m: MapLibreMap, replace = false) {
+  if (m.hasImage('nav-puck')) {
+    if (!replace) return;
+    m.removeImage('nav-puck');
+  }
+  const size = VEHICLE_SIZE;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
   if (!g) return;
-  g.translate(size / 2, size / 2);
-  g.shadowColor = 'rgba(0,0,0,0.35)';
-  g.shadowBlur = 8;
-  g.shadowOffsetY = 2;
-  g.beginPath();
-  g.arc(0, 0, 34, 0, Math.PI * 2);
-  g.fillStyle = '#ffffff';
-  g.fill();
-  g.shadowColor = 'transparent';
-  g.beginPath();
-  g.moveTo(0, -24);
-  g.lineTo(19, 20);
-  g.lineTo(0, 10);
-  g.lineTo(-19, 20);
-  g.closePath();
-  g.fillStyle = cssVar('--route', '#4285f4');
-  g.fill();
-  g.lineJoin = 'round';
-  g.lineWidth = 3;
-  g.strokeStyle = cssVar('--route-casing', '#1967d2');
-  g.stroke();
+  drawVehicle(g, settings.peek().vehicle, cssVar('--route', '#4285f4'), cssVar('--route-casing', '#1967d2'));
   const data = g.getImageData(0, 0, size, size);
   m.addImage('nav-puck', { width: size, height: size, data: new Uint8Array(data.data.buffer) }, { pixelRatio: 2 });
 }
@@ -347,7 +366,8 @@ async function reroute(s: NavState, pos: LngLat) {
     if (r) {
       said = new Set();
       saidFor = -1;
-      nav.value = { ...cur, route: r, cum: cumulative(r.geometry), rerouting: false, progress: null, guidance: null };
+      nav.value = { ...cur, route: r, cum: cumulative(r.geometry), rerouting: false, progress: null, guidance: null, offer: null };
+      drawOffer(null);
       persist(nav.value);
       void loadGuidance(r, cur.vias);
       if (isRoad(cur)) alertsForRoute(r.geometry, cur.simulate);
@@ -367,6 +387,9 @@ function onPosition(pos: LngLat, accuracy: number) {
   const vias = s.vias.length && distance(pos, s.vias[0]) < 60 ? s.vias.slice(1) : s.vias;
   const next = { ...s, progress: p, vias };
   applyNight(pos);
+  const fix = userLocation.peek();
+  if (trip) trip = addFix(trip, pos, fix?.timestamp ?? Date.now(), fix?.speed, accuracy);
+  if (isRoad(s)) checkSpeed(s, p.segment, fix?.speed);
 
   // Off route: two bad fixes in a row with decent accuracy -> new route (at most every 10 s).
   const limit = s.route.mode === 'car' ? 50 : 30;
@@ -379,7 +402,10 @@ function onPosition(pos: LngLat, accuracy: number) {
   }
 
   if (p.arrived) {
-    batch(() => (nav.value = { ...next, arrived: true }));
+    if (trip) tripDone.value = summarize({ ...trip, alerts: alertsAnnounced() }, Date.now());
+    stopTraffic();
+    batch(() => (nav.value = { ...next, arrived: true, offer: null }));
+    drawOffer(null);
     remove(SAVED_KEY);
     speak('הגעתם ליעד');
     return;
@@ -413,6 +439,148 @@ function onPosition(pos: LngLat, accuracy: number) {
   camera(next, puckAt(next) ?? pos);
 }
 
+/** Over the limit: the speedometer turns red, and a chime once each time (at most every 15 s). */
+function checkSpeed(s: NavState, segment: number, speed: number | null | undefined) {
+  const limit = speedLimitAt(s.guidance, segment);
+  const over = isOver(speed, limit, overNow);
+  if (over && !overNow) {
+    if (trip) trip = { ...trip, overLimit: trip.overLimit + 1 };
+    if (settings.peek().speedChime && !s.muted && Date.now() - lastChime > 15_000) {
+      lastChime = Date.now();
+      chime();
+    }
+  }
+  overNow = over;
+}
+
+// --- live traffic: a better ETA and "a faster way" (Waze's best-known trick) ---
+
+/** Live traffic for this drive: a key for the region, by car. */
+function trafficOn(s: NavState): boolean {
+  if (s.route.mode !== 'car') return false;
+  const at = s.route.geometry[0];
+  const choice = at ? trafficProvider(regionAt(at), providers.peek()) : null;
+  return !!choice?.live;
+}
+
+const TRAFFIC_EVERY_MS = 3 * 60_000;
+
+function stopTraffic() {
+  if (trafficTimer) clearTimeout(trafficTimer);
+  trafficTimer = null;
+  if (offerTimer) clearTimeout(offerTimer);
+  offerTimer = null;
+}
+
+function scheduleTraffic(ms: number) {
+  if (trafficTimer) clearTimeout(trafficTimer);
+  trafficTimer = setTimeout(() => void checkTraffic(), ms);
+}
+
+/** Times what is left with traffic, then looks for another way that saves 3+ minutes. */
+async function checkTraffic() {
+  const s = nav.peek();
+  if (!s || s.arrived || !trafficOn(s)) return;
+  scheduleTraffic(TRAFFIC_EVERY_MS);
+  if (s.rerouting || s.offer) return;
+  const pos = puckAt(s);
+  const g = s.route.geometry;
+  if (!pos || g.length < 2) return;
+  const p = s.progress;
+  const left = p ? [pos, ...g.slice(p.segment + 1)] : g;
+  const dest = g[g.length - 1];
+  const leftS = p ? p.remainingS : s.route.durationS;
+  // Under 5 minutes to go, no detour can be worth it.
+  if (leftS < 300) return;
+  try {
+    const now = await tools().call(trafficTravelTime, { waypoints: [pos, ...s.vias, dest], geometry: left }, { cache: false });
+    let cur = nav.peek();
+    if (!now || !cur || cur.route !== s.route) return;
+    const factor = Math.max(0.6, Math.min(4, now.durationS / Math.max(60, leftS)));
+    nav.value = cur = { ...cur, trafficFactor: factor };
+    const u = userLocation.peek();
+    const alts = await tools().call(getDirections, { waypoints: [pos, ...s.vias, dest], mode: 'car', alternatives: 2, heading: u?.heading ?? p?.course, includeGeometry: true }, { cache: false });
+    const timed = (
+      await Promise.all(
+        alts.slice(0, 3).map(async (r) => {
+          const t = await tools().call(trafficTravelTime, { waypoints: [pos, ...s.vias, dest], geometry: r.geometry }, { cache: false }).catch(() => null);
+          return t ? { route: r, trafficS: t.durationS } : null;
+        }),
+      )
+    ).filter((x): x is { route: Route; trafficS: number } => !!x);
+    const best = fasterRoute({ geometry: left, trafficS: now.durationS }, timed);
+    cur = nav.peek();
+    if (!best || !cur || cur.route !== s.route || cur.arrived) return;
+    offer(cur, best.route, best.savesS);
+  } catch {
+    /* traffic is a bonus: keep driving the route we have */
+  }
+}
+
+function offer(s: NavState, route: Route, savesS: number) {
+  nav.value = { ...s, offer: { route, savesS } };
+  drawOffer(route);
+  speak(`נמצאה דרך מהירה יותר, חוסכת ${Math.round(savesS / 60)} דקות`);
+  if (offerTimer) clearTimeout(offerTimer);
+  // Like Google: no answer within 20 seconds means "stay on this one".
+  offerTimer = setTimeout(() => declineOffer(), 20_000);
+}
+
+function acceptOffer() {
+  const s = nav.peek();
+  if (!s?.offer) return;
+  if (offerTimer) clearTimeout(offerTimer);
+  const { route, savesS } = s.offer;
+  said = new Set();
+  saidFor = -1;
+  if (trip) trip = { ...trip, savedS: trip.savedS + savesS };
+  nav.value = { ...s, route, cum: cumulative(route.geometry), progress: null, guidance: null, offer: null, trafficFactor: null };
+  drawOffer(null);
+  persist(nav.value);
+  void loadGuidance(route, s.vias);
+  alertsForRoute(route.geometry, s.simulate);
+  speak('עוברים לדרך המהירה');
+  scheduleTraffic(TRAFFIC_EVERY_MS);
+}
+
+function declineOffer() {
+  const s = nav.peek();
+  if (offerTimer) clearTimeout(offerTimer);
+  offerTimer = null;
+  if (s?.offer) nav.value = { ...s, offer: null };
+  drawOffer(null);
+}
+
+function drawOffer(route: Route | null) {
+  if (!map?.getSource('nav-offer')) return;
+  setGeoJSON(map, 'nav-offer', route ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: route.geometry } } : EMPTY);
+}
+
+function OfferCard({ s }: { s: NavState }) {
+  const o = s.offer;
+  if (!o) return null;
+  const mins = Math.round(o.savesS / 60);
+  return (
+    <div class="nav-alert nav-offer" role="dialog" aria-label="דרך מהירה יותר">
+      <span class="nav-alert-icon" style={{ background: '#188038' }}>
+        <Icon name="fast_forward" size={22} />
+      </span>
+      <span class="nav-alert-body">
+        <strong>דרך מהירה יותר</strong>
+        <span class="small">
+          חוסכת {mins} דק׳{o.route.summary ? ` · דרך ${o.route.summary}` : ''}
+        </span>
+      </span>
+      <button class="chip primary" onClick={acceptOffer}>
+        מעבר
+      </button>
+      <button class="chip" onClick={declineOffer}>
+        לא תודה
+      </button>
+    </div>
+  );
+}
+
 function distanceBetweenSteps(s: NavState, p: Progress): number {
   if (!p.next || !p.after) return Infinity;
   return s.cum[p.after.shapeIndex] - s.cum[p.next.shapeIndex];
@@ -441,8 +609,13 @@ function start(route: Route, destination: Place | null, simulate: boolean, vias:
   said = new Set();
   saidFor = -1;
   offCount = 0;
-  const s: NavState = { route, cum: cumulative(route.geometry), destination, vias, progress: null, muted: !settings.peek().voice, rerouting: false, arrived: false, simulate, guidance: null, arrivalNote: null };
+  const s: NavState = { route, cum: cumulative(route.geometry), destination, vias, progress: null, muted: !settings.peek().voice, rerouting: false, arrived: false, simulate, guidance: null, arrivalNote: null, trafficFactor: null, offer: null };
   nav.value = s;
+  trip = newTrip(Date.now());
+  tripDone.value = null;
+  overNow = false;
+  unlockSound();
+  if (trafficOn(s)) scheduleTraffic(simulate ? 8000 : 45_000);
   persist(s);
   if (route.geometry[0]) applyNight(route.geometry[0], true);
   void loadGuidance(route, vias);
@@ -481,6 +654,9 @@ function stop() {
   along.value = null;
   settingsOpen.value = false;
   stopAlerts();
+  stopTraffic();
+  drawOffer(null);
+  trip = null;
   if (map.getSource('nav-along')) setGeoJSON(map, 'nav-along', EMPTY);
   if (simTimer) clearInterval(simTimer);
   simTimer = null;
@@ -648,10 +824,66 @@ function AlongSearch() {
   );
 }
 
-function NavSettingsFields() {
+let previews: Record<string, string> | null = null;
+function vehicleImages(): Record<string, string> {
+  previews ??= Object.fromEntries(VEHICLES.map((v) => [v.id, vehiclePreview(v.id)]));
+  return previews;
+}
+
+const SAMPLE = 'בעוד 300 מטר, פנו ימינה';
+
+/** The speaking voice (when the device has more than one in Hebrew) and its speed. */
+function VoiceFields() {
   const st = settings.value;
+  const vs = hebrewVoices.value;
+  if (typeof speechSynthesis === 'undefined') return null;
   const set = (patch: Partial<NavSettings>) => {
     settings.value = { ...settings.peek(), ...patch };
+    pickVoice();
+    say(SAMPLE);
+  };
+  return (
+    <fieldset class="voice-picker">
+      <legend>קול הקריין</legend>
+      {vs.length > 1 ? (
+        <label class="field">
+          קול
+          <select class="input select" value={st.voiceName} onChange={(e) => set({ voiceName: (e.target as HTMLSelectElement).value })}>
+            <option value="">ברירת המחדל של המכשיר</option>
+            {vs.map((v) => (
+              <option key={v.name} value={v.name}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p class="muted small">{vs.length === 1 ? `במכשיר הזה יש קול עברי אחד (${vs[0].label}). קולות נוספים אפשר להתקין בהגדרות הנגישות של הטלפון.` : 'הקול העברי של המכשיר.'}</p>
+      )}
+      <label class="field">
+        מהירות דיבור
+        <select class="input select" value={String(st.voiceRate)} onChange={(e) => set({ voiceRate: Number((e.target as HTMLSelectElement).value) })}>
+          <option value="0.85">איטית</option>
+          <option value="1">רגילה</option>
+          <option value="1.15">מהירה</option>
+        </select>
+      </label>
+      <button type="button" class="link-like small" onClick={() => say(SAMPLE)}>
+        <Icon name="record_voice_over" size={18} /> השמעת דוגמה
+      </button>
+    </fieldset>
+  );
+}
+
+function NavSettingsFields() {
+  const st = settings.value;
+  if (!hebrewVoices.peek().length) queueMicrotask(pickVoice);
+  const set = (patch: Partial<NavSettings>) => {
+    settings.value = { ...settings.peek(), ...patch };
+    if ('vehicle' in patch && map) {
+      addPuckImage(map, true);
+      drawPuck(nav.peek());
+    }
     const s = nav.peek();
     if (!s) return;
     if ('voice' in patch) nav.value = { ...s, muted: !patch.voice };
@@ -667,7 +899,22 @@ function NavSettingsFields() {
       <label>
         <input type="checkbox" checked={st.speedometer} onChange={(e) => set({ speedometer: (e.target as HTMLInputElement).checked })} /> מד מהירות ומהירות מותרת
       </label>
+      <label>
+        <input type="checkbox" checked={st.speedChime} onChange={(e) => set({ speedChime: (e.target as HTMLInputElement).checked })} /> צפצוף כשעוברים את המהירות המותרת
+      </label>
       <AlertSettingsFields />
+      <VoiceFields />
+      <fieldset class="vehicle-picker">
+        <legend>הרכב שלי על המפה</legend>
+        <div class="vehicle-grid">
+          {VEHICLES.map((v) => (
+            <button key={v.id} type="button" class="vehicle-option" aria-pressed={st.vehicle === v.id} aria-label={v.label} title={v.label} onClick={() => set({ vehicle: v.id })}>
+              <img src={vehicleImages()[v.id]} alt="" width={44} height={44} />
+              <span class="tiny">{v.label}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
       <label class="field">
         תצוגת המפה
         <select class="input select" value={st.view} onChange={(e) => set({ view: (e.target as HTMLSelectElement).value as NavSettings['view'] })}>
@@ -715,6 +962,7 @@ function ArrivalCard({ s }: { s: NavState }) {
     <div class="nav-arrival" role="dialog" aria-label="הגעתם">
       <h3>{dest?.name ?? 'הגעתם ליעד'}</h3>
       {dest?.address && <p class="muted small">{dest.address}</p>}
+      {tripDone.value && <TripCard t={tripDone.value} road={isRoad(s)} />}
       <div class="chips">
         {isRoad(s) && (
           <button
@@ -755,6 +1003,44 @@ function ArrivalCard({ s }: { s: NavState }) {
         סיום
       </button>
     </div>
+  );
+}
+
+/** The drive in numbers, like Waze's end-of-drive card. */
+function TripCard({ t, road }: { t: TripSummary; road: boolean }) {
+  const u = units.value;
+  const items: { icon: string; label: string; value: string }[] = [
+    { icon: 'route', label: 'מרחק', value: formatDistance(t.km * 1000, u) },
+    { icon: 'schedule', label: 'זמן', value: formatDuration(t.minutes * 60) },
+  ];
+  if (t.avgKmh !== null) items.push({ icon: 'speed', label: 'מהירות ממוצעת', value: `${t.avgKmh} קמ״ש` });
+  if (road && t.maxKmh > 0) items.push({ icon: 'bolt', label: 'מהירות מרבית', value: `${t.maxKmh} קמ״ש` });
+  const notes: string[] = [];
+  if (t.alerts) notes.push(t.alerts === 1 ? 'התרענו לך פעם אחת בדרך' : `התרענו לך ${t.alerts} פעמים בדרך`);
+  if (road) notes.push(t.overLimit ? (t.overLimit === 1 ? 'עברת את המהירות המותרת פעם אחת' : `עברת את המהירות המותרת ${t.overLimit} פעמים`) : 'שמרת על המהירות המותרת כל הדרך 👏');
+  if (t.savedMin > 0) notes.push(`חסכת ${t.savedMin} דק׳ בדרך מהירה יותר`);
+  return (
+    <section class="trip-card" aria-label="סיכום הנסיעה">
+      <h4>
+        <Icon name="summarize" size={18} /> סיכום הנסיעה
+      </h4>
+      <div class="trip-stats">
+        {items.map((i) => (
+          <span key={i.label} class="trip-stat">
+            <Icon name={i.icon} size={18} />
+            <strong>{i.value}</strong>
+            <span class="tiny muted">{i.label}</span>
+          </span>
+        ))}
+      </div>
+      {notes.length > 0 && (
+        <ul class="trip-notes small">
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -803,6 +1089,9 @@ function Overlay() {
   const p = s.progress;
   const step = p?.next ?? s.route.steps[1] ?? s.route.steps[0];
   const u = units.value;
+  // With live traffic the time left is the route's own estimate scaled by the measured delay.
+  const leftS = (p ? p.remainingS : s.route.durationS) * (s.trafficFactor ?? 1);
+  const traffic = s.trafficFactor === null ? null : s.trafficFactor > 1.15 ? 'slow' : 'ok';
   return (
     <div class="nav-overlay">
       <div class={`nav-banner ${s.rerouting ? 'rerouting' : ''}`} role="status" aria-live="polite">
@@ -835,7 +1124,8 @@ function Overlay() {
           </div>
         )}
       </div>
-      {!s.arrived && isRoad(s) && <AlertCard />}
+      {!s.arrived && s.offer && <OfferCard s={s} />}
+      {!s.arrived && isRoad(s) && !s.offer && <AlertCard />}
       {s.simulate && <div class="nav-preview-badge">תצוגה מקדימה</div>}
       {!userLocation.value && !s.simulate && <div class="nav-wait">ממתין ל-GPS…</div>}
       {!s.arrived && <SpeedPanel s={s} />}
@@ -894,9 +1184,9 @@ function Overlay() {
         </button>
         <div class="nav-eta">
           {/* Like Google: time left big and green, then distance and arrival time. */}
-          <strong class="nav-left">{formatDuration(p ? p.remainingS : s.route.durationS)}</strong>
+          <strong class={`nav-left ${traffic === 'slow' ? 'slow' : ''}`}>{formatDuration(leftS)}</strong>
           <span class="muted">
-            {formatDistance(p ? p.remainingM : s.route.distanceM, u)} · <span class="nav-arrive">{formatArrival(p ? p.remainingS : s.route.durationS, Date.now(), region.value.timeZone)}</span>
+            {formatDistance(p ? p.remainingM : s.route.distanceM, u)} · <span class="nav-arrive">{formatArrival(leftS, Date.now(), region.value.timeZone)}</span>
           </span>
           {s.arrivalNote && <span class="nav-arrival-note small">{s.arrivalNote}</span>}
         </div>
@@ -939,7 +1229,7 @@ function Overlay() {
         >
           {s.arrived ? 'סיום' : 'יציאה'}
         </button>
-        <p class="nav-note">ללא נתוני תנועה בשלב הזה. שימו לב לתמרורים ולמצב הדרך.</p>
+        <p class="nav-note">{trafficOn(s) ? `זמן ההגעה לפי התנועה (© ${trafficProvider(regionAt(s.route.geometry[0]), providers.value)?.id === 'here' ? 'HERE' : 'TomTom'}). שימו לב לתמרורים ולמצב הדרך.` : 'ללא נתוני תנועה בשלב הזה. שימו לב לתמרורים ולמצב הדרך.'}</p>
       </div>
     </div>
   );
@@ -1038,6 +1328,9 @@ export default defineFeature({
     ctx.registerHomeSection({ id: 'parking', order: 5, Component: ParkingCard });
     ctx.registerPlaceAction({ id: 'navigate', order: -10, Component: StartAction });
     ctx.onStyle((m) => {
+      setGeoJSON(m, 'nav-offer', EMPTY);
+      ensureLayer(m, { id: 'nav-offer-casing', type: 'line', source: 'nav-offer', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0d652d', 'line-width': 12 } });
+      ensureLayer(m, { id: 'nav-offer', type: 'line', source: 'nav-offer', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#34a853', 'line-width': 8 } });
       setGeoJSON(m, 'nav-route', EMPTY);
       ensureLayer(m, { id: 'nav-route-casing', type: 'line', source: 'nav-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': cssVar('--route-casing', '#1967d2'), 'line-width': 14 } });
       ensureLayer(m, { id: 'nav-route', type: 'line', source: 'nav-route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': cssVar('--route', '#4285f4'), 'line-width': 10 } });
@@ -1076,6 +1369,7 @@ export default defineFeature({
       if (s) {
         drawProgress(s);
         drawPuck(s);
+        drawOffer(s.offer?.route ?? null);
       }
     });
     // On foot the arrow turns with the phone between GPS fixes (see travelHeading).

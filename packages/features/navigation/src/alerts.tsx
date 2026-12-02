@@ -7,6 +7,7 @@ import {
   REPORTABLE_KINDS,
   ROAD_ALERT_KINDS,
   sectionAt,
+  speaksAlert,
   spokenAlert,
   warnDistanceM,
   type AlertOnRoute,
@@ -27,8 +28,10 @@ export interface AlertSettings {
   cameras: boolean;
   police: boolean;
   hazards: boolean;
+  /** Railway crossings and speed bumps. */
+  road: boolean;
 }
-export const alertSettings = signal<AlertSettings>({ cameras: true, police: true, hazards: true, ...load<Partial<AlertSettings>>('nav:alerts', {}) });
+export const alertSettings = signal<AlertSettings>({ cameras: true, police: true, hazards: true, road: true, ...load<Partial<AlertSettings>>('nav:alerts', {}) });
 alertSettings.subscribe((v) => save('nav:alerts', v));
 
 /** Alerts on the current route, in order. */
@@ -47,6 +50,9 @@ let speak: (text: string) => void = () => {};
 let geometry: LngLat[] | null = null;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let announced = new Set<string>();
+/** Alerts announced on this drive so far (for the trip summary; kept across re-routes). */
+let announcedTotal = 0;
+export const alertsAnnounced = () => announcedTotal;
 let asked = new Set<string>();
 let sectionStart: { id: string; doneM: number; t: number } | null = null;
 let stillTimer: ReturnType<typeof setTimeout> | null = null;
@@ -58,6 +64,7 @@ function mutedGroups(): Set<RoadAlertGroup> {
   if (!s.cameras) out.add('cameras');
   if (!s.police) out.add('police');
   if (!s.hazards) out.add('hazards');
+  if (!s.road) out.add('road');
   return out;
 }
 
@@ -70,7 +77,7 @@ function draw() {
       .filter((a) => !muted.has(ROAD_ALERT_KINDS[a.kind].group))
       .map((a) => ({
         type: 'Feature' as const,
-        properties: { id: a.id, color: ROAD_ALERT_KINDS[a.kind].color, label: a.maxspeed ? String(a.maxspeed) : '' },
+        properties: { id: a.id, color: ROAD_ALERT_KINDS[a.kind].color, label: a.maxspeed ? String(a.maxspeed) : '', r: ROAD_ALERT_KINDS[a.kind].group === 'road' ? 6 : 10 },
         geometry: { type: 'Point' as const, coordinates: a.point },
       })),
   });
@@ -102,7 +109,7 @@ export function addAlertLayers(m: MapLibreMap) {
     id: 'nav-alerts',
     type: 'circle',
     source: 'nav-alerts',
-    paint: { 'circle-radius': 10, 'circle-color': ['get', 'color'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 },
+    paint: { 'circle-radius': ['coalesce', ['get', 'r'], 10], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 },
   });
   ensureLayer(m, {
     id: 'nav-alerts-label',
@@ -130,6 +137,7 @@ export function alertsForRoute(g: LngLat[], isSimulation: boolean) {
 
 export function stopAlerts() {
   geometry = null;
+  announcedTotal = 0;
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = null;
   if (stillTimer) clearTimeout(stillTimer);
@@ -156,7 +164,8 @@ export function alertsProgress(doneM: number, speedMs: number | null | undefined
       ahead.value = { alert: next, aheadM };
       if (!announced.has(next.id)) {
         announced.add(next.id);
-        speak(spokenAlert(next, aheadM));
+        announcedTotal++;
+        if (speaksAlert(next.kind, speedMs)) speak(spokenAlert(next, aheadM));
       }
     } else ahead.value = null;
   } else ahead.value = null;
@@ -350,6 +359,9 @@ export function AlertSettingsFields() {
       </label>
       <label>
         <input type="checkbox" checked={s.hazards} onChange={(e) => set({ hazards: (e.target as HTMLInputElement).checked })} /> התראות על תאונות, מפגעים וחסימות
+      </label>
+      <label>
+        <input type="checkbox" checked={s.road} onChange={(e) => set({ road: (e.target as HTMLInputElement).checked })} /> התראות על מעברי רכבת ובמפרים
       </label>
     </>
   );
