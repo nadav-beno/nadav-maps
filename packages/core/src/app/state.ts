@@ -54,8 +54,24 @@ export interface MapLayers {
   bike: boolean;
   buildings3d: boolean;
 }
-export const mapLayers = signal<MapLayers>({ transit: false, bike: false, buildings3d: true, ...load<Partial<MapLayers>>('mapLayers', {}) });
+/**
+ * Until 2026-12 live vehicles came with the transit layer, and turning live transit on also turned
+ * that layer on for good, so for many it never went off. Start everyone once with it off.
+ */
+function loadMapLayers(): Partial<MapLayers> {
+  const saved = load<Partial<MapLayers>>('mapLayers', {});
+  if (load('mapLayersV2', false)) return saved;
+  save('mapLayersV2', true);
+  return { ...saved, transit: false };
+}
+export const mapLayers = signal<MapLayers>({ transit: false, bike: false, buildings3d: true, ...loadMapLayers() });
 mapLayers.subscribe((v) => save('mapLayers', v));
+/**
+ * Live buses and trains on the map. Off at every launch: on only when asked for (menu, layers
+ * sheet, or "where is this bus now" on a stop), and off again from the map button. Navigation
+ * draws your own bus itself, whatever this says.
+ */
+export const liveTransit = signal(false);
 
 /** Region under the map center, updated by the shell. */
 export const region = signal<Region>(DEFAULT_REGION);

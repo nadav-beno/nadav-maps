@@ -2,11 +2,11 @@ import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { GeoJSONSource, Map as MapLibreMap, MapGeoJSONFeature } from 'maplibre-gl';
 import { formatClock, formatDeparture, vehicleEndsAt, vehiclePositionAt, type BBox, type Departure, type LiveVehicle } from '@nm/core';
-import { back, Icon, immersive, LineChip, lineColors, mapLayers, open, region, toast, TRANSIT_LABEL, type ViewProps } from '@nm/core/app';
+import { back, Icon, immersive, LineChip, lineColors, liveTransit, open, region, toast, TRANSIT_LABEL, viewStack, type ViewProps } from '@nm/core/app';
 import { tools, transitVehiclesTool, type LiveVehicles } from '@nm/tools';
 
 /**
- * Live public transport on the map, shown with the transit layer: buses that report their GPS
+ * Live public transport on the map, only when asked for (`liveTransit`): buses that report their GPS
  * position (Israel, Open Bus), and elsewhere vehicles moved along their path from live or
  * timetable stop times (Transitous). Refreshed every 20 s while the page is visible; computed
  * vehicles move every second in between.
@@ -57,7 +57,11 @@ export function showArrivingBus(d: Departure) {
     at: d.vehicle.at ?? new Date().toISOString(),
     arrival: { stop: d.stop.name, time: d.time },
   };
-  if (!mapLayers.peek().transit) mapLayers.value = { ...mapLayers.peek(), transit: true };
+  // Asked for one bus: the others show too while its card is open, and go away with it.
+  if (!liveTransit.peek()) {
+    liveTransit.value = true;
+    autoOn = id;
+  }
   map.flyTo({ center: [d.vehicle.lng, d.vehicle.lat], zoom: Math.max(map.getZoom(), 15), duration: 800 });
   render();
   open({ kind: 'vehicle', props: { id } });
@@ -72,12 +76,14 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let tick: ReturnType<typeof setInterval> | undefined;
 let ac: AbortController | null = null;
 let failedOnce = false;
+/** The pinned bus whose card turned live transit on by itself (off again when it closes). */
+let autoOn: string | null = null;
 
 /**
- * Shown with the transit layer, but not while navigating (or in another full-screen mode): then
- * the only bus that matters is your own, which navigation draws itself, and nothing is fetched.
+ * Shown when asked for, but not while navigating (or in another full-screen mode): then the only
+ * bus that matters is your own, which navigation draws itself, and nothing is fetched.
  */
-const on = () => mapLayers.peek().transit && !immersive.peek();
+const on = () => liveTransit.peek() && !immersive.peek();
 
 /** The visible map, padded a little so vehicles entering the screen are already there. Null when too wide. */
 function viewBox(): BBox | null {
@@ -249,7 +255,7 @@ export function setupLive(m: MapLibreMap, onStyle: (fn: (m: MapLibreMap) => void
   map = m;
   let running = false;
   effect(() => {
-    const want = mapLayers.value.transit && !immersive.value;
+    const want = liveTransit.value && !immersive.value;
     if (want && !running) start();
     else if (!want && running) stop();
     running = want;
@@ -305,6 +311,10 @@ function VehicleView({ view }: ViewProps<{ id: string }>) {
       selected.value = null;
       following.value = false;
       if (pinned.peek()?.id === id) pinned.value = null;
+      if (autoOn === id) {
+        autoOn = null;
+        liveTransit.value = false;
+      }
     };
   }, [id]);
   // Re-render with the vehicles list (refresh) and every tick, for "updated … ago" and next stop.
@@ -416,3 +426,27 @@ function useTicker() {
 }
 
 export { VehicleView };
+
+/** Turns live transit on from the menu, close enough to see vehicles. */
+export function showLiveTransit() {
+  autoOn = null;
+  liveTransit.value = true;
+  if (map.getZoom() < 14) map.easeTo({ zoom: 14, duration: 600 });
+}
+
+/** Turns live transit off: closes a vehicle card that is open, and nothing is fetched any more. */
+export function hideLiveTransit() {
+  autoOn = null;
+  liveTransit.value = false;
+  if (viewStack.peek().at(-1)?.kind === 'vehicle') back();
+}
+
+/** On the map only while live transit is on, to turn it off again. */
+export function LiveTransitButton() {
+  if (!liveTransit.value || immersive.value) return null;
+  return (
+    <button class="ctrl live-ctrl transit-live-ctrl on" aria-label="הסתרת תחבורה בזמן אמת" title="הסתרת תחבורה בזמן אמת" aria-pressed="true" onClick={hideLiveTransit}>
+      <Icon name="directions_bus" />
+    </button>
+  );
+}
