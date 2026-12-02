@@ -22,6 +22,11 @@ export interface ProviderConfig {
   /** Satellite imagery XYZ template for the "satellite" map type ('' = hide that option). */
   satellite: string;
   /**
+   * ArcGIS Location Platform key ('' = none): switches satellite to Esri World Imagery, sharp to
+   * single houses (see satellite.ts). Free account, 2M tiles a month.
+   */
+  satelliteKey: string;
+  /**
    * Public transport router (MOTIS API: routes, departures, stops), '' = no transit.
    * Transitous is a free community service for open-source, non-commercial apps.
    */
@@ -151,6 +156,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig = {
   places: 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/{release}/places.pmtiles',
   // Sentinel-2 cloudless 2016 by EOX (CC BY 4.0). Later editions are non-commercial only.
   satellite: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg',
+  satelliteKey: '',
   transitUrl: 'https://api.transitous.org',
   openBusUrl: 'https://open-bus-stride-api.hasadna.org.il',
   curlbusUrl: 'https://curlbus.app',
@@ -190,6 +196,7 @@ export function providersFromEnv(env: Record<string, string | undefined>, prefix
     terrain: env[prefix + 'TERRAIN_URL'] ?? DEFAULT_PROVIDERS.terrain,
     places: env[prefix + 'PLACES_URL'] ?? DEFAULT_PROVIDERS.places,
     satellite: env[prefix + 'SATELLITE_URL'] ?? DEFAULT_PROVIDERS.satellite,
+    satelliteKey: (env[prefix + 'SATELLITE_KEY'] ?? '').trim(),
     transitUrl: env[prefix + 'TRANSIT_URL'] ?? DEFAULT_PROVIDERS.transitUrl,
     openBusUrl: env[prefix + 'OPEN_BUS_URL'] ?? DEFAULT_PROVIDERS.openBusUrl,
     curlbusUrl: env[prefix + 'CURLBUS_URL'] ?? DEFAULT_PROVIDERS.curlbusUrl,
@@ -226,7 +233,7 @@ function withSlash(u: string): string {
 
 /**
  * Lets tests (and developers) switch on key-based sources without a build: `?tomtom=<key>`,
- * `?here=<key>`, `?atlas=<key>`, and a flights relay with `?flightsrelay=<url>`.
+ * `?here=<key>`, `?atlas=<key>`, `?satellitekey=<key>`, and a flights relay with `?flightsrelay=<url>`.
  * Honoured only on localhost, so the public site can't be pointed at someone else's key.
  */
 export function withDevOverrides(cfg: ProviderConfig, href: string): ProviderConfig {
@@ -248,14 +255,16 @@ export function withDevOverrides(cfg: ProviderConfig, href: string): ProviderCon
   // A people service (e2e tests stub one); the key defaults to "test".
   const people = url.searchParams.get('people');
   const google = url.searchParams.get('google');
+  const satKey = url.searchParams.get('satellitekey');
   const peopleOk = !!people && /^https?:\/\/[^\s]+$/.test(people);
-  if (!tomtom && !here && !atlas && !relayOk && !shipsOk && !peopleOk && !google) return cfg;
+  if (!tomtom && !here && !atlas && !relayOk && !shipsOk && !peopleOk && !google && !satKey) return cfg;
   return {
     ...cfg,
     ...(tomtom ? { tomtomKey: tomtom } : {}),
     ...(here ? { hereKey: here } : {}),
     ...(atlas ? { atlasKey: atlas } : {}),
     ...(google ? { googleKey: google } : {}),
+    ...(satKey ? { satelliteKey: satKey } : {}),
     ...(relayOk ? { flightsRelayUrl: relay } : {}),
     ...(shipsOk ? { shipsUrl: ships } : {}),
     ...(peopleOk ? { peopleUrl: people.replace(/\/+$/, ''), peopleKey: cfg.peopleKey || 'test' } : {}),
