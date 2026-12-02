@@ -868,7 +868,7 @@ function VoiceFields() {
           <option value="1.15">מהירה</option>
         </select>
       </label>
-      <button type="button" class="link-like small" onClick={() => say(SAMPLE)}>
+      <button type="button" class="link-like small voice-sample" onClick={() => say(SAMPLE)}>
         <Icon name="record_voice_over" size={18} /> השמעת דוגמה
       </button>
     </fieldset>

@@ -596,6 +596,7 @@ a.detail-body { color: var(--text); }
 /* Navigation settings: voice and "my car". */
 .vehicle-picker, .voice-picker { border: 0; padding: 0; margin: 8px 0; }
 .vehicle-picker legend, .voice-picker legend { font-weight: 500; margin-bottom: 6px; padding: 0; }
+.voice-sample { display: inline-flex; align-items: center; gap: 4px; }
 .vehicle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
 .vehicle-option {
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 2px solid transparent; border-radius: 14px;
