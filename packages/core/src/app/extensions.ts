@@ -46,3 +46,19 @@ export const arrivalSections = signal<ArrivalSection[]>([]);
 export function registerArrivalSection(section: ArrivalSection): void {
   arrivalSections.value = [...arrivalSections.value.filter((s) => s.id !== section.id), section].sort((a, b) => a.order - b.order);
 }
+
+/**
+ * Extra content in navigation's "you've arrived" card (e.g. "how was it?" stars), given the
+ * destination. Drawn under the card's own buttons.
+ */
+export interface ArrivedSection {
+  id: string;
+  order: number;
+  Component: ComponentType<{ place: Place }>;
+}
+export const arrivedSections = signal<ArrivedSection[]>([]);
+
+/** Adds (or replaces, by id) content in the navigation arrival card. */
+export function registerArrivedSection(section: ArrivedSection): void {
+  arrivedSections.value = [...arrivedSections.value.filter((s) => s.id !== section.id), section].sort((a, b) => a.order - b.order);
+}
