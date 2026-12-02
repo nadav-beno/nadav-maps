@@ -21,6 +21,7 @@ import {
   type RouteGuidance,
 } from '@nm/core';
 import {
+  arrivedSections,
   back,
   currentView,
   defineFeature,
@@ -749,6 +750,7 @@ function ArrivalCard({ s }: { s: NavState }) {
           </button>
         )}
       </div>
+      {dest && arrivedSections.value.map(({ id, Component }) => <Component key={id} place={dest} />)}
       <button class="btn primary" onClick={leave}>
         סיום
       </button>

@@ -117,6 +117,9 @@ importers:
       '@nm/feature-place':
         specifier: workspace:*
         version: link:../../packages/features/place
+      '@nm/feature-reviews':
+        specifier: workspace:*
+        version: link:../../packages/features/reviews
       '@nm/feature-saved':
         specifier: workspace:*
         version: link:../../packages/features/saved
@@ -398,6 +401,21 @@ importers:
       opening_hours:
         specifier: ^3.15.0
         version: 3.15.0(typescript@7.0.2)
+      preact:
+        specifier: ^11.0.1
+        version: 11.0.1
+
+  packages/features/reviews:
+    dependencies:
+      '@nm/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@nm/tools':
+        specifier: workspace:*
+        version: link:../../tools
+      '@preact/signals':
+        specifier: ^2.11.3
+        version: 2.11.3(preact@11.0.1)
       preact:
         specifier: ^11.0.1
         version: 11.0.1

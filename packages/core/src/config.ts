@@ -130,6 +130,13 @@ export interface ProviderConfig {
   peopleUrl: string;
   /** That project's publishable (anon) key. Public by design: the SQL functions decide what anyone may see. */
   peopleKey: string;
+  /**
+   * Google Maps Platform browser key for the Places UI Kit ('' = no Google section on place
+   * cards): Google's own rating, reviews, photos and hours, shown in its own component, which
+   * Google allows next to a non-Google map. Restrict it to our site and to "Places API (New)" +
+   * "Maps JavaScript API" in the Cloud console.
+   */
+  googleKey: string;
   /** Identifies us to public servers, as their usage policies ask. */
   userAgent: string;
 }
@@ -168,6 +175,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig = {
   weatherSatUrl: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_SNPP_CorrectedReflectance_TrueColor/default/{date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg',
   peopleUrl: '',
   peopleKey: '',
+  googleKey: '',
   userAgent: 'NadavMaps/0.2 (+https://github.com/nadav-beno/nadav-maps)',
 };
 
@@ -206,6 +214,7 @@ export function providersFromEnv(env: Record<string, string | undefined>, prefix
     weatherSatUrl: env[prefix + 'WEATHER_SAT_URL'] ?? DEFAULT_PROVIDERS.weatherSatUrl,
     peopleUrl: (env[prefix + 'PEOPLE_URL'] ?? DEFAULT_PROVIDERS.peopleUrl).trim().replace(/\/+$/, ''),
     peopleKey: (env[prefix + 'PEOPLE_KEY'] ?? DEFAULT_PROVIDERS.peopleKey).trim(),
+    googleKey: (env[prefix + 'GOOGLE_KEY'] ?? '').trim(),
     userAgent: DEFAULT_PROVIDERS.userAgent,
   };
 }
@@ -238,13 +247,15 @@ export function withDevOverrides(cfg: ProviderConfig, href: string): ProviderCon
   const shipsOk = !!ships && /^https?:\/\/[^\s]+$/.test(ships);
   // A people service (e2e tests stub one); the key defaults to "test".
   const people = url.searchParams.get('people');
+  const google = url.searchParams.get('google');
   const peopleOk = !!people && /^https?:\/\/[^\s]+$/.test(people);
-  if (!tomtom && !here && !atlas && !relayOk && !shipsOk && !peopleOk) return cfg;
+  if (!tomtom && !here && !atlas && !relayOk && !shipsOk && !peopleOk && !google) return cfg;
   return {
     ...cfg,
     ...(tomtom ? { tomtomKey: tomtom } : {}),
     ...(here ? { hereKey: here } : {}),
     ...(atlas ? { atlasKey: atlas } : {}),
+    ...(google ? { googleKey: google } : {}),
     ...(relayOk ? { flightsRelayUrl: relay } : {}),
     ...(shipsOk ? { shipsUrl: ships } : {}),
     ...(peopleOk ? { peopleUrl: people.replace(/\/+$/, ''), peopleKey: cfg.peopleKey || 'test' } : {}),

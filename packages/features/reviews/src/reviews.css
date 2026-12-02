@@ -1,0 +1,40 @@
+/* Ratings and reviews on the place card, the arrival prompt and "my reviews". */
+.rv { margin: 12px 0; padding-top: 8px; border-top: 1px solid var(--divider, var(--border)); }
+.rv-stars { display: inline-flex; vertical-align: middle; color: var(--border); }
+.rv-stars .on { color: #fbbc04; }
+.rv-stars .half { color: #fbbc04; opacity: 0.55; }
+.rv-summary { display: flex; gap: 16px; align-items: center; margin: 6px 0 10px; }
+.rv-big { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 84px; }
+.rv-avg { font-size: 40px; line-height: 1; font-weight: 400; }
+.rv-hist { flex: 1; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-2); }
+.rv-hist-row { display: flex; align-items: center; gap: 6px; }
+.rv-bar { flex: 1; height: 8px; border-radius: 4px; background: var(--bg-2); overflow: hidden; display: flex; }
+.rv-bar > span { background: #fbbc04; border-radius: 4px; }
+.rv-top-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.rv-tag { padding: 4px 10px; border-radius: 14px; background: var(--bg-2); font-size: 13px; }
+.rv-rate { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.rv-star-input { display: inline-flex; gap: 2px; }
+.rv-star-input button { border: 0; background: none; padding: 4px; color: var(--border); cursor: pointer; border-radius: 50%; min-width: 40px; min-height: 40px; display: grid; place-items: center; }
+.rv-star-input button.on { color: #fbbc04; }
+.rv-star-input button:focus-visible { outline: 2px solid var(--accent); }
+.rv-editor { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.rv-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-tags .chip { border: 1px solid var(--border); }
+.rv-text { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--surface); font-size: 16px; resize: vertical; }
+.rv-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rv-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rv-item-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rv-badge { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--accent-soft, var(--bg-2)); color: var(--accent-soft-text, var(--text)); }
+.rv-flag { margin-inline-start: auto; width: 32px; height: 32px; color: var(--text-2); }
+.rv-item-tags { margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
+.rv-item-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Google's block: kept visibly apart from ours, with Google's own attribution inside. */
+.rv-google { margin: 14px 0 4px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.rv-google-head { margin: 0; padding: 8px 12px; font-size: 13px; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.rv-google gmp-place-details { display: block; width: 100%; color-scheme: light dark; }
+.rv-arrived { margin: 8px 0; text-align: center; }
+.rv-arrived p { margin: 4px 0; font-weight: 500; }
+.rv-import ol { padding-inline-start: 20px; margin: 4px 0 10px; }
+.rv-import label.btn { cursor: pointer; }
+.rv-mine { list-style: none; margin: 0 0 12px; padding: 0; }
+.rv-mine .li-sub { display: flex; gap: 6px; align-items: center; }

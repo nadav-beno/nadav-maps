@@ -759,9 +759,13 @@ test('live flights: planes around the map close up, a plane card, and the whole 
     });
   }
   await expect.poll(async () => { const p = await planeAt(); return !!p && !(await covered(p)); }, { timeout: 15_000 }).toBe(true);
-  const at = (await planeAt())!;
-  await page.mouse.click(at.x, at.y);
-  await expect(page.locator('.live-callsign')).toHaveText('ELY001');
+  // The plane glides between fixes, so on a slow runner it can move off the spot between finding
+  // it and tapping it: find it again and tap again until its card opens.
+  await expect(async () => {
+    const at = (await planeAt())!;
+    await page.mouse.click(at.x, at.y);
+    await expect(page.locator('.live-callsign')).toHaveText('ELY001', { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.locator('.live-model')).toContainText('BOEING 787-9 Dreamliner');
   await expect(page.locator('.live-model')).toContainText('4X-EDF');
   await expect(page.locator('.flight-stat').filter({ hasText: 'גובה' })).toContainText('2,789');
