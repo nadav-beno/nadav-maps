@@ -36,4 +36,5 @@ export * from './my-bus.ts';
 export * from './compass.ts';
 export * from './road-alerts.ts';
 export * from './ics.ts';
+export * from './mapillary.ts';
 export * from './reviews.ts';

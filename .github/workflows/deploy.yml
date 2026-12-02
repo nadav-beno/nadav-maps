@@ -121,6 +121,9 @@ jobs:
           # Optional. Empty = no Google section (rating, reviews, photos) on place cards. Same place as
           # above: a Google Maps Platform browser key restricted to this site (Places UI Kit).
           VITE_GOOGLE_KEY: ${{ vars.VITE_GOOGLE_KEY }}
+          # Optional. Empty = no street-level photos. Same place as above: a Mapillary client token
+          # ("MLY|…", read only, public by design) from https://www.mapillary.com/dashboard/developers.
+          VITE_MAPILLARY_TOKEN: ${{ vars.VITE_MAPILLARY_TOKEN }}
           # The flight feeds (adsb.lol, adsb.im) send no CORS headers, so the site reads them through
           # our relay (Supabase Edge Function "flights", source packages/tools/src/flights-proxy.ts).
           VITE_FLIGHTS_RELAY_URL: https://wysmzvzpmtptckngegvo.supabase.co/functions/v1/flights

@@ -16,6 +16,7 @@ import { placesIndexSearch } from '../providers/places-index.ts';
 import { placesTilesCategory } from '../providers/places-tiles.ts';
 import { localgeoDetails, localgeoIdentify, localgeoNamesUrl, localgeoReverse, localgeoSearch, mergePlaces } from '../providers/localgeo.ts';
 import { hereIncidents, hereTrafficTime } from '../providers/here.ts';
+import { streetImagesNear } from '../providers/mapillary.ts';
 import { roadAlertsAlong } from '../providers/road-alerts.ts';
 import { NO_KEY_MESSAGE, tomtomIncidents, tomtomTrafficTime } from '../providers/tomtom.ts';
 import { curlbusArrivals } from '../providers/curlbus.ts';
@@ -373,6 +374,15 @@ export const placePhotos = defineTool({
   run: (input, ctx) => commonsPhotosNear(ctx, input.lng, input.lat, input.radius, input.limit),
 });
 
+export const streetImagery = defineTool({
+  name: 'street_imagery',
+  title: 'תמונות רחוב',
+  description:
+    'Street-level photos near a point, nearest first, from Mapillary (CC BY-SA 4.0, contributed): id, position, distance (m), thumbnail URLs, when taken, which way the camera looked, whether it is a 360° photo, and the photographer. Credit "© Mapillary" when showing them. Needs a configured Mapillary token.',
+  input: z.object({ lng, lat, radius: z.number().int().min(5).max(300).default(60), limit: z.number().int().min(1).max(30).default(10) }),
+  run: (input, ctx) => streetImagesNear(ctx, [input.lng, input.lat], input.radius, input.limit),
+});
+
 export const airQuality = defineTool({
   name: 'air_quality',
   title: 'איכות אוויר',
@@ -650,7 +660,7 @@ export const flightTrackTool = defineTool({
   run: (input, ctx) => flightTrack(ctx, input.hex),
 });
 
-export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitTripTool, transitVehiclesTool, placeSummary, trafficIncidents, trafficTravelTime, roadAlerts, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
+export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitTripTool, transitVehiclesTool, placeSummary, streetImagery, trafficIncidents, trafficTravelTime, roadAlerts, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
 
 /**
  * Start loading the region's full names list (typo dictionary) in the background, e.g. in
