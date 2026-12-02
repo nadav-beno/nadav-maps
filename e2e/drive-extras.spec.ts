@@ -17,22 +17,26 @@ test.beforeEach(async ({ page }) => {
   await stubNetwork(page);
 });
 
-/** A railway crossing in the middle of the route's last stretch. */
+/**
+ * A railway crossing in the middle of the route's second stretch, about 750 m in: the preview
+ * (25 m/s) warns about it some 25 s after it starts, well inside the time a slow runner allows.
+ */
 async function stubRoadFeatures(page: Page) {
-  const mid: [number, number] = [(ROUTE_LINE[2][0] + ROUTE_LINE[3][0]) / 2, (ROUTE_LINE[2][1] + ROUTE_LINE[3][1]) / 2];
+  const mid: [number, number] = [(ROUTE_LINE[1][0] + ROUTE_LINE[2][0]) / 2, (ROUTE_LINE[1][1] + ROUTE_LINE[2][1]) / 2];
   await page.route('**/data/il/cameras.json', (r) => r.fulfill({ json: { v: 1, built: '2026-12-01T00:00:00Z', cameras: [{ id: 'osm:n9', k: 'rail_crossing', p: mid }] } }));
 }
 
 test('drive: a railway crossing is announced, speeding chimes, and the arrival card sums up the drive', async ({ page }) => {
-  test.setTimeout(120_000);
+  // The whole route (1.7 km) takes the preview about 70 s.
+  test.setTimeout(180_000);
   await stubRoadFeatures(page);
   await page.goto('./?route=me;34.7918,32.0745&mode=car');
   // The preview drives at 90 km/h where the limit is 50.
   await page.getByRole('button', { name: 'תצוגה מקדימה' }).click();
-  await expect(page.locator('.nav-alert')).toContainText('מעבר מסילת רכבת', { timeout: 60_000 });
+  await expect(page.locator('.nav-alert')).toContainText('מעבר מסילת רכבת', { timeout: 90_000 });
   expect(await page.evaluate(() => (window as unknown as { nmChimes?: number }).nmChimes ?? 0)).toBeGreaterThan(0);
   const summary = page.getByRole('region', { name: 'סיכום הנסיעה' });
-  await expect(summary).toBeVisible({ timeout: 60_000 });
+  await expect(summary).toBeVisible({ timeout: 90_000 });
   await expect(summary).toContainText('מרחק');
   await expect(summary).toContainText('מהירות מרבית');
   await expect(summary).toContainText('עברת את המהירות המותרת');
