@@ -64,3 +64,24 @@ describe('navigation engine', () => {
     expect(promptDue('car', 1400, new Set(), 100 / 3.6)).toBe(0);
   });
 });
+
+describe('faster route', () => {
+  const straight: LngLat[] = [[34.78, 32.08], [34.79, 32.08], [34.8, 32.08]];
+  const detour: LngLat[] = [[34.78, 32.08], [34.78, 32.09], [34.8, 32.09], [34.8, 32.08]];
+
+  it('measures how much two lines share', async () => {
+    const { overlapShare } = await import('./engine.ts');
+    expect(overlapShare(straight, straight)).toBe(1);
+    expect(overlapShare(straight, detour)).toBeLessThan(0.3);
+  });
+
+  it('offers another way only when it saves enough', async () => {
+    const { fasterRoute } = await import('./engine.ts');
+    const cur = { geometry: straight, trafficS: 1500 };
+    expect(fasterRoute(cur, [{ route: { geometry: detour }, trafficS: 1200 }])?.savesS).toBe(300);
+    // 2 minutes is not enough.
+    expect(fasterRoute(cur, [{ route: { geometry: detour }, trafficS: 1380 }])).toBeNull();
+    // The same road timed again is not "another way".
+    expect(fasterRoute(cur, [{ route: { geometry: straight }, trafficS: 1000 }])).toBeNull();
+  });
+});

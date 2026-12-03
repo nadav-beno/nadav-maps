@@ -33,6 +33,20 @@ describe('cameras from OSM', () => {
     ]);
   });
 
+  it('adds railway level crossings and speed bumps, both ways', () => {
+    const extra = [
+      OPL,
+      'n20 v1 dV c1 t2024-01-01T00:00:00Z i1 uA Trailway=level_crossing x34.9 y32.2',
+      'n21 v1 dV c1 t2024-01-01T00:00:00Z i1 uA Ttraffic_calming=hump x34.91 y32.2',
+      'n22 v1 dV c1 t2024-01-01T00:00:00Z i1 uA Ttraffic_calming=island x34.92 y32.2',
+    ].join('\n');
+    const f = buildCameras(extra, '2026-01-01T00:00:00Z');
+    expect(f.cameras.filter((c) => c.id.startsWith('osm:n2'))).toEqual([
+      { id: 'osm:n20', k: 'rail_crossing', p: [34.9, 32.2] },
+      { id: 'osm:n21', k: 'speed_bump', p: [34.91, 32.2] },
+    ]);
+  });
+
   it('reads speed limits', () => {
     expect(parseMaxspeed('90')).toBe(90);
     expect(parseMaxspeed('50 mph')).toBe(80);

@@ -137,6 +137,11 @@ export interface ProviderConfig {
    * "Maps JavaScript API" in the Cloud console.
    */
   googleKey: string;
+  /**
+   * Mapillary client token ("MLY|…", '' = no street-level photos): the coverage layer, the street
+   * photo on place cards and the 360° viewer. A client token is public by design (read only).
+   */
+  mapillaryToken: string;
   /** Identifies us to public servers, as their usage policies ask. */
   userAgent: string;
 }
@@ -176,6 +181,7 @@ export const DEFAULT_PROVIDERS: ProviderConfig = {
   peopleUrl: '',
   peopleKey: '',
   googleKey: '',
+  mapillaryToken: '',
   userAgent: 'NadavMaps/0.2 (+https://github.com/nadav-beno/nadav-maps)',
 };
 
@@ -215,6 +221,7 @@ export function providersFromEnv(env: Record<string, string | undefined>, prefix
     peopleUrl: (env[prefix + 'PEOPLE_URL'] ?? DEFAULT_PROVIDERS.peopleUrl).trim().replace(/\/+$/, ''),
     peopleKey: (env[prefix + 'PEOPLE_KEY'] ?? DEFAULT_PROVIDERS.peopleKey).trim(),
     googleKey: (env[prefix + 'GOOGLE_KEY'] ?? '').trim(),
+    mapillaryToken: (env[prefix + 'MAPILLARY_TOKEN'] ?? '').trim(),
     userAgent: DEFAULT_PROVIDERS.userAgent,
   };
 }
@@ -248,14 +255,16 @@ export function withDevOverrides(cfg: ProviderConfig, href: string): ProviderCon
   // A people service (e2e tests stub one); the key defaults to "test".
   const people = url.searchParams.get('people');
   const google = url.searchParams.get('google');
+  const mapillary = url.searchParams.get('mapillary');
   const peopleOk = !!people && /^https?:\/\/[^\s]+$/.test(people);
-  if (!tomtom && !here && !atlas && !relayOk && !shipsOk && !peopleOk && !google) return cfg;
+  if (!tomtom && !here && !atlas && !relayOk && !shipsOk && !peopleOk && !google && !mapillary) return cfg;
   return {
     ...cfg,
     ...(tomtom ? { tomtomKey: tomtom } : {}),
     ...(here ? { hereKey: here } : {}),
     ...(atlas ? { atlasKey: atlas } : {}),
     ...(google ? { googleKey: google } : {}),
+    ...(mapillary ? { mapillaryToken: mapillary } : {}),
     ...(relayOk ? { flightsRelayUrl: relay } : {}),
     ...(shipsOk ? { shipsUrl: ships } : {}),
     ...(peopleOk ? { peopleUrl: people.replace(/\/+$/, ''), peopleKey: cfg.peopleKey || 'test' } : {}),

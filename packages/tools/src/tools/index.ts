@@ -16,6 +16,7 @@ import { placesIndexSearch } from '../providers/places-index.ts';
 import { placesTilesCategory } from '../providers/places-tiles.ts';
 import { localgeoDetails, localgeoIdentify, localgeoNamesUrl, localgeoReverse, localgeoSearch, mergePlaces } from '../providers/localgeo.ts';
 import { hereIncidents, hereTrafficTime } from '../providers/here.ts';
+import { streetImagesNear } from '../providers/mapillary.ts';
 import { roadAlertsAlong } from '../providers/road-alerts.ts';
 import { NO_KEY_MESSAGE, tomtomIncidents, tomtomTrafficTime } from '../providers/tomtom.ts';
 import { curlbusArrivals } from '../providers/curlbus.ts';
@@ -373,6 +374,15 @@ export const placePhotos = defineTool({
   run: (input, ctx) => commonsPhotosNear(ctx, input.lng, input.lat, input.radius, input.limit),
 });
 
+export const streetImagery = defineTool({
+  name: 'street_imagery',
+  title: 'תמונות רחוב',
+  description:
+    'Street-level photos near a point, nearest first, from Mapillary (CC BY-SA 4.0, contributed): id, position, distance (m), thumbnail URLs, when taken, which way the camera looked, whether it is a 360° photo, and the photographer. Credit "© Mapillary" when showing them. Needs a configured Mapillary token.',
+  input: z.object({ lng, lat, radius: z.number().int().min(5).max(300).default(60), limit: z.number().int().min(1).max(30).default(10) }),
+  run: (input, ctx) => streetImagesNear(ctx, [input.lng, input.lat], input.radius, input.limit),
+});
+
 export const airQuality = defineTool({
   name: 'air_quality',
   title: 'איכות אוויר',
@@ -548,13 +558,19 @@ export const trafficTravelTime = defineTool({
   name: 'traffic_travel_time',
   title: 'זמן נסיעה עם תנועה',
   description:
-    'Travel time by car with live traffic (HERE or TomTom, by region and configured keys) for a route: the time, the time without traffic and the delay, in seconds. Pass the route geometry from get_directions to time that exact route. Needs a configured key.',
+    'Travel time by car with live traffic (HERE or TomTom, by region and configured keys) for a route: the time, the time without traffic and the delay, in seconds. Pass the route geometry from get_directions to time that exact route, and departAt to time it with the traffic expected at a later departure. Needs a configured key.',
   input: z.object({
     waypoints: z.array(point).min(2).max(10).describe('[[lng, lat], ...] origin first, destination last'),
     geometry: z.array(point).max(5000).optional().describe('The route line to time, [[lng, lat], ...]'),
+    departAt: z.string().datetime({ offset: true }).optional().describe('Leave at this time (ISO 8601) instead of now: predicted traffic'),
   }),
   run: (input, ctx) =>
-    (trafficAt(ctx, input.waypoints[0] as LngLat) === 'here' ? hereTrafficTime : tomtomTrafficTime)(ctx, input.waypoints as LngLat[], input.geometry as LngLat[] | undefined),
+    (trafficAt(ctx, input.waypoints[0] as LngLat) === 'here' ? hereTrafficTime : tomtomTrafficTime)(
+      ctx,
+      input.waypoints as LngLat[],
+      input.geometry as LngLat[] | undefined,
+      input.departAt ? new Date(input.departAt) : undefined,
+    ),
 });
 
 export const roadAlerts = defineTool({
@@ -644,7 +660,7 @@ export const flightTrackTool = defineTool({
   run: (input, ctx) => flightTrack(ctx, input.hex),
 });
 
-export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitTripTool, transitVehiclesTool, placeSummary, trafficIncidents, trafficTravelTime, roadAlerts, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
+export const TOOLS = [searchPlaces, reverseGeocode, placeDetails, identifyPlace, searchNearby, getDirections, routeGuidance, searchAlongRoute, placesInside, placePhotos, airQuality, weatherForecastTool, weatherGridTool, marineForecastTool, transitDirections, transitDeparturesTool, transitTripTool, transitVehiclesTool, placeSummary, streetImagery, trafficIncidents, trafficTravelTime, roadAlerts, flightPosition, liveFlights, flightRouteTool, flightTrackTool, liveShipsTool, shipTrackTool, vesselInfoTool];
 
 /**
  * Start loading the region's full names list (typo dictionary) in the background, e.g. in

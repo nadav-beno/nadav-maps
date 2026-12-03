@@ -79,9 +79,11 @@ export function bboxAreaKm2([w, s, e, n]: BBox): number {
  * through supporting points, so the time is for *our* route, not TomTom's own choice.
  * https://docs.tomtom.com/routing-api/documentation/tomtom-maps/calculate-route
  */
-export function trafficRouteUrl(key: string, waypoints: LngLat[]): string {
+/** `departAt` (a later time) times the trip with the traffic expected then instead of now. */
+export function trafficRouteUrl(key: string, waypoints: LngLat[], departAt?: Date): string {
   const locs = waypoints.map(([lng, lat]) => `${lat.toFixed(6)},${lng.toFixed(6)}`).join(':');
   const q = new URLSearchParams({ key, traffic: 'true', travelMode: 'car', routeType: 'fastest', computeTravelTimeFor: 'all', routeRepresentation: 'summaryOnly' });
+  if (departAt && departAt.getTime() > Date.now() + 60_000) q.set('departAt', departAt.toISOString().replace(/\.\d{3}Z$/, 'Z'));
   return `${TOMTOM_API}/routing/1/calculateRoute/${locs}/json?${q}`;
 }
 

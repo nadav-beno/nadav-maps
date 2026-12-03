@@ -565,6 +565,7 @@ a.detail-body { color: var(--text); }
 }
 .nav-eta { flex: 1; display: flex; flex-direction: column; align-items: center; }
 .nav-eta strong { font-size: 26px; font-weight: 600; color: var(--ok); line-height: 1.15; }
+.nav-eta strong.slow { color: #e37400; }
 .nav-side { position: absolute; inset-inline-end: 12px; bottom: calc(170px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 10px; }
 .nav-fab {
   display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; border: 0; cursor: pointer;
@@ -581,6 +582,27 @@ a.detail-body { color: var(--text); }
 .nav-alert-body { flex: 1; display: flex; flex-direction: column; min-width: 0; font-size: 17px; }
 .nav-alert-body .small { color: var(--text-2); font-size: 13px; }
 .nav-alert .speed-limit { width: 42px; height: 42px; font-size: 15px; border-width: 4px; box-shadow: none; }
+.nav-alert.nav-offer { border-inline-start-color: #188038; }
+.nav-alert .chip.primary, .chip.primary { background: #188038; color: #fff; border-color: transparent; }
+/* End-of-drive numbers on the arrival card. */
+.trip-card { margin: 10px 0; padding: 12px; border-radius: 16px; background: var(--bg-2); }
+.trip-card h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 15px; }
+.trip-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; }
+.trip-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.trip-stat .icon { color: var(--accent); }
+.trip-stat strong { font-size: 16px; }
+.trip-notes { margin: 10px 0 0; padding-inline-start: 18px; color: var(--text-2); }
+.trip-notes li + li { margin-top: 2px; }
+/* Navigation settings: voice and "my car". */
+.vehicle-picker, .voice-picker { border: 0; padding: 0; margin: 8px 0; }
+.vehicle-picker legend, .voice-picker legend { font-weight: 500; margin-bottom: 6px; padding: 0; }
+.voice-sample { display: inline-flex; align-items: center; gap: 4px; }
+.vehicle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
+.vehicle-option {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 2px solid transparent; border-radius: 14px;
+  background: var(--bg-2); color: var(--text); font: inherit; cursor: pointer;
+}
+.vehicle-option[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .nav-fab.report { background: #f9ab00; color: #202124; }
 .nav-fab.report[aria-pressed='true'] { outline: 3px solid var(--accent); }
 .nav-report h3 { margin: 2px 0 10px; font-size: 17px; }
@@ -1320,3 +1342,42 @@ span.dep-locate { width: 40px; }
 .menu-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; border: 1px solid var(--divider); border-radius: 16px; background: var(--surface); color: var(--text); font-size: 13px; line-height: 1.25; text-align: center; }
 .menu-tile:hover { background: var(--bg-2); }
 .menu-tile-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+
+/* Directions: "when to leave to be there by…" */
+.leave-open { margin: 4px 0 8px; }
+.leave-planner { margin: 6px 0 10px; padding: 12px; border-radius: 16px; background: var(--bg-2); display: flex; flex-direction: column; gap: 8px; }
+.leave-result { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.leave-result strong { font-size: 17px; }
+.leave-time { color: var(--accent); font-size: 20px; }
+
+/* Street-level photos (Mapillary): the card on a place and the full-screen viewer. */
+.street-thumb { background: #05cb63; color: #fff; }
+.street-section { padding: 0 16px 12px; }
+.street-card {
+  position: relative; display: block; width: 100%; height: 150px; padding: 0; border: 0; border-radius: 16px; overflow: hidden;
+  background: var(--bg-2); cursor: pointer; font: inherit; color: #fff;
+}
+.street-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.street-card-label {
+  position: absolute; inset-inline-start: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 14px; background: rgba(32, 33, 36, 0.72); font-size: 14px;
+}
+.street-credit { position: absolute; inset-inline-end: 8px; top: 6px; padding: 1px 6px; border-radius: 8px; background: rgba(32, 33, 36, 0.55); }
+.street-view { position: fixed; inset: 0; z-index: 60; background: #000; }
+.street-canvas { position: absolute; inset: 0; }
+.street-close { position: absolute; top: calc(10px + var(--safe-top, 0px)); inset-inline-start: 10px; background: var(--surface); box-shadow: var(--shadow-2); z-index: 2; }
+.street-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; color: #fff; text-align: center; }
+.street-info {
+  position: absolute; inset-inline: 10px; bottom: calc(10px + var(--safe-bottom)); z-index: 2; display: flex; flex-wrap: wrap; gap: 4px 12px;
+  padding: 6px 12px; border-radius: 14px; background: rgba(32, 33, 36, 0.72); color: #fff;
+}
+.street-info a { color: #fff; }
+
+/* Offline maps. */
+.offline-view .offline-new { width: 100%; margin: 6px 0 4px; }
+.offline-job, .offline-pick { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 12px; border-radius: 16px; background: var(--bg-2); }
+.offline-job progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.offline-pick-info { display: flex; flex-direction: column; gap: 2px; }
+.offline-view .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.offline-area .icon-btn[disabled] { opacity: 0.4; }
+.offline-storage { display: flex; align-items: center; gap: 4px; margin-top: 12px; }

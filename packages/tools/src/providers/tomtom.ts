@@ -123,9 +123,9 @@ interface CalcRouteResponse {
  * Live-traffic travel time for a car route. With `geometry` (the route we show), TomTom
  * reconstructs that very route from supporting points instead of choosing its own.
  */
-export async function tomtomTrafficTime(ctx: ToolContext, waypoints: LngLat[], geometry?: LngLat[]): Promise<TrafficTime | null> {
+export async function tomtomTrafficTime(ctx: ToolContext, waypoints: LngLat[], geometry?: LngLat[], departAt?: Date): Promise<TrafficTime | null> {
   const key = requireKey(ctx);
-  const url = trafficRouteUrl(key, waypoints);
+  const url = trafficRouteUrl(key, waypoints, departAt);
   const pts = geometry && geometry.length >= 2 ? samplePoints(geometry, 150) : undefined;
   const data = await tomtom<CalcRouteResponse>(
     ctx,
