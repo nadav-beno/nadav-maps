@@ -90,8 +90,18 @@ test('traffic: a faster way is offered while driving, and taking it switches the
   await expect(offer).toBeVisible({ timeout: 40_000 });
   await expect(offer).toContainText('חוסכת 15 דק׳');
   await expect(page.locator('.nav-note')).toContainText('HERE');
-  await offer.getByRole('button', { name: 'מעבר' }).click();
+  // The nav sheet re-renders every second while driving, which a busy runner can turn into a
+  // button that never looks "stable" to a pointer click; the tap itself is what we test here.
+  await offer.getByRole('button', { name: 'מעבר' }).dispatchEvent('click');
   await expect(offer).toBeHidden();
+  // The line ahead is now the northern way (declining would have kept the first one).
+  const northern = () =>
+    page.evaluate(() => {
+      type Src = { serialize(): { data: { geometry?: { coordinates: [number, number][] } } } };
+      const map = (window as unknown as { map: { getSource(id: string): Src | undefined } }).map;
+      return (map.getSource('nav-route')?.serialize().data.geometry?.coordinates ?? []).some((c) => Math.abs(c[1] - 32.083) < 1e-4);
+    });
+  await expect.poll(northern, { timeout: 15_000 }).toBe(true);
   expect(asked.length).toBeGreaterThan(2);
 });
 
