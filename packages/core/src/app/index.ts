@@ -15,3 +15,4 @@ export * from './nearby.ts';
 export * from './native.ts';
 export * from './my-bus.tsx';
 export * from './supabase.ts';
+export * from './account.ts';
