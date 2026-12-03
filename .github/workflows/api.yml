@@ -1,0 +1,79 @@
+name: Deploy API
+
+# The public REST API and MCP server (apps/server) as the Cloudflare Worker "nadav-maps-api",
+# https://nadav-maps-api.benoudiz15.workers.dev (Cloudflare free plan: 100,000 requests a day).
+# Needs the repository secret CLOUDFLARE_API_TOKEN (Cloudflare "Edit Cloudflare Workers" token).
+# Secrets the Worker keeps between deploys (set once in Cloudflare, never here): API_SECRET (the
+# same value as public.api_secrets 'server' in Supabase) and, for paid plans, PADDLE_WEBHOOK_SECRET.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/server/**
+      - packages/tools/**
+      - packages/core/src/**
+      - .github/workflows/api.yml
+  workflow_dispatch:
+
+concurrency:
+  group: api-deploy
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: 9f65eb8d6a38614d27cb35ec16539b12
+  WORKER: nadav-maps-api
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Server tests
+        run: pnpm vitest run apps/server
+      - name: Bundle the Worker
+        run: pnpm --filter @nm/server build:worker
+      - name: Upload to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN is not set, so the API was not deployed."
+            exit 0
+          fi
+          # Plain settings live here; secrets (secret_text) stay as they are in Cloudflare.
+          cat > metadata.json <<'JSON'
+          {
+            "main_module": "worker.js",
+            "compatibility_date": "2026-11-01",
+            "keep_bindings": ["secret_text"],
+            "bindings": [
+              { "type": "plain_text", "name": "SUPABASE_URL", "text": "https://wysmzvzpmtptckngegvo.supabase.co" },
+              { "type": "plain_text", "name": "SUPABASE_KEY", "text": "sb_publishable_txwuxSDdPQ0klEGxBcSHGA_m-yr6xYv" },
+              { "type": "plain_text", "name": "PEOPLE_URL", "text": "https://wysmzvzpmtptckngegvo.supabase.co" },
+              { "type": "plain_text", "name": "PEOPLE_KEY", "text": "sb_publishable_txwuxSDdPQ0klEGxBcSHGA_m-yr6xYv" },
+              { "type": "plain_text", "name": "GEODATA_URL", "text": "https://nadav-beno.github.io/nadav-maps/data/" },
+              { "type": "plain_text", "name": "TRACES_URL", "text": "https://adsb.lol/data/traces/" },
+              { "type": "plain_text", "name": "OPENSKY_URL", "text": "" }
+            ]
+          }
+          JSON
+          curl -fsS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -F "metadata=@metadata.json;type=application/json" \
+            -F "worker.js=@apps/server/dist/worker.js;type=application/javascript+module" \
+            | jq '{success, errors}'
+      - name: Smoke test
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          sleep 5
+          curl -fsS "https://$WORKER.benoudiz15.workers.dev/health"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "https://$WORKER.benoudiz15.workers.dev/api/tools/search_places" -H 'content-type: application/json' -d '{"query":"x"}')" = 401

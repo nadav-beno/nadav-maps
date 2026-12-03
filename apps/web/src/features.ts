@@ -18,10 +18,11 @@ import timeline from '@nm/feature-timeline';
 import weather from '@nm/feature-weather';
 import people from '@nm/feature-people';
 import reviews from '@nm/feature-reviews';
+import account from '@nm/feature-account';
 
 /**
  * Every feature in the app. To add one: `pnpm new-feature <name>`, then list it here.
  * To remove one: delete it from this list (or switch it off with its flag).
  * Order matters only for what appears first in menus and on the home screen.
  */
-export const FEATURES: Feature[] = [search, place, location, directions, transit, navigation, layers, weather, measure, flight, ships, game, people, reviews, saved, timeline, contribute, photos, settings];
+export const FEATURES: Feature[] = [search, place, location, directions, transit, navigation, layers, weather, measure, flight, ships, game, people, reviews, account, saved, timeline, contribute, photos, settings];

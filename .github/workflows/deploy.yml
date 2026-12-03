@@ -138,6 +138,12 @@ jobs:
           # public by design: the SQL functions decide what anyone may read.
           VITE_PEOPLE_URL: https://wysmzvzpmtptckngegvo.supabase.co
           VITE_PEOPLE_KEY: sb_publishable_txwuxSDdPQ0klEGxBcSHGA_m-yr6xYv
+          # Our public REST API and MCP server (apps/server as the Cloudflare Worker "nadav-maps-api"),
+          # shown on the "API למפתחים" screen. Keys and plans live in the same Supabase project.
+          VITE_API_URL: https://nadav-maps-api.benoudiz15.workers.dev
+          # Optional. Empty = paid API plans show "soon". A Paddle client-side token (public by design;
+          # "test_…" = sandbox). Same place as VITE_TOMTOM_KEY.
+          VITE_PADDLE_TOKEN: ${{ vars.VITE_PADDLE_TOKEN }}
       - name: Add geodata to the site
         run: |
           if ls geodata-out/*/manifest.json >/dev/null 2>&1; then

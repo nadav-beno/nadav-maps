@@ -1,0 +1,22 @@
+.acc p { margin: 8px 16px; line-height: 1.5; }
+.acc .btn.acc-google { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 12px 16px; width: calc(100% - 32px); }
+.acc .acc-google svg { background: #fff; border-radius: 50%; padding: 2px; }
+.acc-me { display: flex; align-items: center; gap: 12px; margin: 12px 16px; }
+.acc-avatar { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; }
+.acc-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 16px; padding: 8px 12px; border-radius: 12px; background: var(--accent-soft); }
+.acc-error { color: var(--danger); }
+.acc-usage, .acc-plan, .acc-fresh { margin: 8px 16px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); }
+.acc-usage-top, .acc-plan-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.acc-bar { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; margin-bottom: 6px; }
+.acc-bar span { display: block; height: 100%; background: var(--accent); }
+.acc-plan.current { border-color: var(--accent); }
+.acc-plan .btn, .acc-current { margin-top: 8px; display: inline-block; }
+.acc-current { font-size: 13px; color: var(--accent); }
+.acc-key { align-items: center; }
+.acc-new { display: flex; gap: 8px; margin: 8px 16px; }
+.acc-new .input { flex: 1; min-width: 0; }
+.acc-code { display: flex; align-items: center; gap: 4px; margin: 4px 16px 10px; padding: 8px 10px; border-radius: 10px; background: var(--bg-2); }
+.acc-code code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; text-align: left; }
+.acc-fresh b { display: block; margin-bottom: 6px; }
+.acc-fresh .acc-code { margin: 0; }
+.acc-small { font-size: 12px; }

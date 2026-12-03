@@ -137,6 +137,13 @@ export interface ProviderConfig {
    * "Maps JavaScript API" in the Cloud console.
    */
   googleKey: string;
+  /** Our public API and MCP server (apps/server as a Cloudflare Worker), '' = the developers screen hides the URLs. */
+  apiUrl: string;
+  /**
+   * Paddle client-side token ('' = paid plans show "soon"): opens Paddle's checkout for an API plan.
+   * Public by design (Paddle "live_…"/"test_…" client tokens are meant for the browser).
+   */
+  paddleToken: string;
   /** Identifies us to public servers, as their usage policies ask. */
   userAgent: string;
 }
@@ -176,6 +183,8 @@ export const DEFAULT_PROVIDERS: ProviderConfig = {
   peopleUrl: '',
   peopleKey: '',
   googleKey: '',
+  apiUrl: '',
+  paddleToken: '',
   userAgent: 'NadavMaps/0.2 (+https://github.com/nadav-beno/nadav-maps)',
 };
 
@@ -215,6 +224,8 @@ export function providersFromEnv(env: Record<string, string | undefined>, prefix
     peopleUrl: (env[prefix + 'PEOPLE_URL'] ?? DEFAULT_PROVIDERS.peopleUrl).trim().replace(/\/+$/, ''),
     peopleKey: (env[prefix + 'PEOPLE_KEY'] ?? DEFAULT_PROVIDERS.peopleKey).trim(),
     googleKey: (env[prefix + 'GOOGLE_KEY'] ?? '').trim(),
+    apiUrl: (env[prefix + 'API_URL'] ?? '').trim().replace(/\/+$/, ''),
+    paddleToken: (env[prefix + 'PADDLE_TOKEN'] ?? '').trim(),
     userAgent: DEFAULT_PROVIDERS.userAgent,
   };
 }

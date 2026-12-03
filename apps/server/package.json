@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node --experimental-strip-types src/index.ts",
-    "dev": "node --watch --experimental-strip-types src/index.ts"
+    "dev": "node --watch --experimental-strip-types src/index.ts",
+    "build:worker": "rolldown src/worker.ts --file dist/worker.js --format esm --platform browser --minify --no-codeSplitting"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.4",
@@ -14,5 +15,8 @@
     "@nm/tools": "workspace:*",
     "hono": "^4.13.13",
     "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "rolldown": "1.2.13"
   }
 }
