@@ -84,6 +84,8 @@ export interface ShipsRelayOptions {
   socket?: (url: string) => MiniSocket;
   /** How long one collection listens (ms). */
   listenMs?: number;
+  /** True when the month's Edge Function calls are near the free cap (usage-meter.ts): browsers get 503 "paused". */
+  paused?: () => boolean;
 }
 
 export const AISSTREAM_URL = 'wss://stream.aisstream.io/v0/stream';
@@ -346,6 +348,7 @@ export async function handleShipsRelay(req: Request, opts: ShipsRelayOptions = {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (req.method !== 'POST') return reply(405, { error: 'POST only' });
   if (origin && !headers['access-control-allow-origin']) return reply(403, { error: 'origin not allowed' });
+  if (origin && opts.paused?.()) return reply(503, { error: 'paused' });
   let input: { box?: unknown; track?: unknown };
   try {
     input = (await req.json()) as typeof input;

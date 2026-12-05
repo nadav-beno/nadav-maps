@@ -3,10 +3,10 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import {
   countryNameHe, destinationName, flagEmoji, flagOf, hazardOf, isStopped, navStatusName, SHIP_CATEGORIES, SHIP_SIZES, shipAlert, shipCategory, shipTypeName,
-  formatArrival, type LngLat, type ShipCategory,
+  formatArrival, idlePollMs, type LngLat, type ShipCategory,
 } from '@nm/core';
 import { back, ensureLayer, EMPTY, Icon, isDark, load, open, providers, save, setGeoJSON, sheet, viewStack, type FeatureContext, type ViewProps } from '@nm/core/app';
-import { BALTIC, isFresh, liveShipsTool, shipTrackTool, tools, vesselInfoTool, type LiveShips, type Ship, type VesselInfo } from '@nm/tools';
+import { BALTIC, isFresh, liveShipsTool, shipTrackTool, isRelayPaused, RELAY_PAUSED_TEXT, tools, vesselInfoTool, type LiveShips, type Ship, type VesselInfo } from '@nm/tools';
 import { addShipIcons, shipIcon, shipPicture, stopIcon } from './icons.ts';
 import { filters, isFiltered, NO_SHIP_FILTERS, passes, setFilters, tally } from './filters.ts';
 
@@ -29,7 +29,7 @@ interface Feed extends LiveShips {
 }
 
 export const feed = signal<Feed | null>(null);
-export const feedState = signal<'idle' | 'loading' | 'ok' | 'error'>('idle');
+export const feedState = signal<'idle' | 'loading' | 'ok' | 'error' | 'paused'>('idle');
 export const selectedMmsi = signal<number | null>(null);
 export const followSelected = signal(true);
 const now = signal(Date.now());
@@ -136,12 +136,19 @@ async function refresh() {
     const ships = prev && !res.ships.some((x) => x.mmsi === prev.mmsi) && isFresh(prev) ? [...res.ships, feed.peek()!.ships.find((x) => x.mmsi === prev.mmsi)!].filter(Boolean) : res.ships;
     feed.value = { ...res, ships, receivedAt: Date.now(), box };
     feedState.value = 'ok';
-  } catch {
+  } catch (e) {
     if (s !== seq || !running) return;
-    feedState.value = 'error';
+    feedState.value = isRelayPaused(e) ? 'paused' : 'error';
+    if (isRelayPaused(e)) {
+      timer = setTimeout(() => void refresh(), 10 * 60_000);
+      return;
+    }
   }
-  timer = setTimeout(() => void refresh(), isWide() ? WIDE_EVERY_MS : EVERY_MS);
+  timer = setTimeout(() => void refresh(), idlePollMs(isWide() ? WIDE_EVERY_MS : EVERY_MS, Date.now() - activeAt, !!selectedMmsi.peek()));
 }
+
+/** When the map was last moved or brought back into view; an untouched map polls less often. */
+let activeAt = Date.now();
 
 const isWide = () => feed.peek()?.ships.some((x) => x.brief) ?? false;
 
@@ -189,6 +196,7 @@ function start() {
   } catch {
     // Style still loading: addLayers draws them.
   }
+  activeAt = Date.now();
   void refresh();
   ticker = setInterval(tick, 1000);
   map.on('moveend', onMove);
@@ -211,10 +219,12 @@ function stop() {
 }
 
 const onMove = () => {
+  activeAt = Date.now();
   clearTimeout(moveTimer);
   moveTimer = setTimeout(() => void refresh(), 600);
 };
 const onVisible = () => {
+  activeAt = Date.now();
   if (document.visibilityState === 'visible') void refresh();
 };
 
@@ -440,7 +450,7 @@ function pickShip(s: Ship) {
 function FeedStatus() {
   const f = feed.value;
   const st = feedState.value;
-  if (!f) return <p class="live-status" role="status">{st === 'error' ? 'לא הצלחנו לטעון ספינות כרגע. ננסה שוב בעוד רגע.' : 'טוענים את הספינות שבמפה…'}</p>;
+  if (!f) return <p class="live-status" role="status">{st === 'paused' ? RELAY_PAUSED_TEXT : st === 'error' ? 'לא הצלחנו לטעון ספינות כרגע. ננסה שוב בעוד רגע.' : 'טוענים את הספינות שבמפה…'}</p>;
   const flt = filters.value;
   const shown = isFiltered(flt) ? f.ships.filter((s) => passes(s, flt)) : f.ships;
   const moving = shown.filter((s) => !isStopped(s)).length;
@@ -456,6 +466,7 @@ function FeedStatus() {
           {src && ` · ${src}`}
         </span>
         {st === 'error' && <span class="flight-error"> · העדכון האחרון נכשל</span>}
+        {st === 'paused' && <span class="flight-error"> · {RELAY_PAUSED_TEXT}</span>}
       </p>
       {!f.live && !inBaltic(f.box) && (
         <p class="small live-note">

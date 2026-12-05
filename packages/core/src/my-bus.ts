@@ -132,3 +132,17 @@ export function addToTrail(trail: LngLat[], p: LngLat, max = 40): LngLat[] {
   if (last && distance(last, p) < 8) return trail;
   return [...trail, p].slice(-max);
 }
+
+/**
+ * How long to wait before asking for the boarding stop's arrivals again. Every ask is one call
+ * through our relay (a metered Edge Function), so the bus is followed closely only when it
+ * matters: every 20 s in the last 10 minutes before it comes, less often while it is far off.
+ */
+export function myBusRefreshMs(dep: Departure | null, leg: TransitLeg, now = Date.now()): number {
+  const at = Date.parse(dep?.time || leg.start);
+  if (!Number.isFinite(at)) return 30_000;
+  const min = (at - now) / 60_000;
+  if (min <= 10) return 20_000;
+  if (min <= 25) return 45_000;
+  return 90_000;
+}

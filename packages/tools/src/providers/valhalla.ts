@@ -125,12 +125,14 @@ export async function valhallaRoute(
   };
   let data: ValhallaResponse;
   try {
-    data = await getJson<ValhallaResponse>(
-      ctx,
-      new URL('/route', ctx.config.valhallaUrl).toString(),
-      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
-      'valhalla',
-      20000,
+    data = await withRetry(ctx, () =>
+      getJson<ValhallaResponse>(
+        ctx,
+        new URL('/route', ctx.config.valhallaUrl).toString(),
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+        'valhalla',
+        20000,
+      ),
     );
   } catch (e) {
     // 400 from Valhalla mostly means "no route between these points".
@@ -138,6 +140,30 @@ export async function valhallaRoute(
     throw e;
   }
   return [data.trip, ...(data.alternates ?? []).map((a) => a.trip)].map((t) => tripToRoute(t, mode));
+}
+
+/** Busy, overloaded or slow: worth one more try. "No route" (400) and the like are not. */
+export const RETRY_STATUS = new Set([429, 502, 503, 504]);
+let retryDelayMs = 1500;
+/** Tests: no waiting. */
+export function setRetryDelay(ms: number): void {
+  retryDelayMs = ms;
+}
+
+/**
+ * The free public router turns requests away when many people use it at once (429, 503) or
+ * answers slowly. One calm retry after a pause gets most of those routes through.
+ */
+export async function withRetry<T>(ctx: ToolContext, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    const busy = e instanceof ProviderError && (e.status === undefined || RETRY_STATUS.has(e.status));
+    if (!busy || ctx.signal?.aborted) throw e;
+    await new Promise((r) => setTimeout(r, retryDelayMs));
+    if (ctx.signal?.aborted) throw e;
+    return run();
+  }
 }
 
 interface TraceAttributes {

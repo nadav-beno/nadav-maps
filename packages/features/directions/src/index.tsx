@@ -19,7 +19,10 @@ import {
   type TransitLeg,
   type TravelMode,
   regionAt,
+  tabTimeWorthAsking,
+  TAB_GAP_MS,
   trafficProvider,
+  distance as straightM,
 } from '@nm/core';
 import {
   arrivalSections,
@@ -314,16 +317,28 @@ async function compute() {
     if (m === 'transit') drawRoutes();
     else animateRoutes();
     fitRoutes();
-    // The other modes' times, without geometry, for the mode tabs.
-    for (const other of MODES.map((x) => x.id).filter((x) => x !== m)) {
-      const p =
-        other === 'transit'
-          ? tools().call(transitDirections, transitRequest(a, b)).then((r) => r[0]?.durationS)
-          : tools().call(getDirections, { waypoints: [a, ...viaCoords(), b], mode: other, alternatives: 0, includeGeometry: false, ...avoidFor(other) }).then((r) => r[0]?.durationS);
-      p.then((t) => {
+    // The other modes' times, without geometry, for the mode tabs: transit at once (its own
+    // server), the router's modes one after another with a gap, never a burst on the shared
+    // free router, and no walking or cycling time for a trip far too long for it.
+    void (async () => {
+      const km = straightM(a, b) / 1000;
+      const others = MODES.map((x) => x.id).filter((x) => x !== m && tabTimeWorthAsking(x, km));
+      const put = (other: DirectionsMode, t: number | undefined) => {
         if (seq === requestSeq && t !== undefined) modeTimes.value = { ...modeTimes.value, [other]: t };
-      }).catch(() => {});
-    }
+      };
+      if (others.includes('transit'))
+        tools().call(transitDirections, transitRequest(a, b)).then((r) => put('transit', r[0]?.durationS)).catch(() => {});
+      for (const other of others.filter((x) => x !== 'transit')) {
+        await new Promise((r) => setTimeout(r, TAB_GAP_MS));
+        if (seq !== requestSeq) return;
+        try {
+          const r = await tools().call(getDirections, { waypoints: [a, ...viaCoords(), b], mode: other as TravelMode, alternatives: 0, includeGeometry: false, ...avoidFor(other) });
+          put(other, r[0]?.durationS);
+        } catch {
+          /* that tab shows no time */
+        }
+      }
+    })();
   } catch {
     if (seq !== requestSeq) return;
     batch(() => {

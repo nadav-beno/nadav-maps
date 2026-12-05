@@ -1,5 +1,5 @@
 import { batch, computed, signal } from '@preact/signals';
-import { alertFires, alertText, distance, insideFence, shareSeconds, shareUntil, type AlertKind, type LngLat, type ShareFor } from '@nm/core';
+import { alertFires, alertText, distance, insideFence, peopleSyncMs, shareSeconds, shareUntil, type AlertKind, type LngLat, type ShareFor } from '@nm/core';
 import { backgroundLocation, isNativeApp, load, providers, region, requestLocation, simulatingLocation, toast, userLocation } from '@nm/core/app';
 import { reverseGeocode, tools } from '@nm/tools';
 import { PeopleApi, PeopleError } from './api.ts';
@@ -189,7 +189,7 @@ function schedule() {
   timer = setTimeout(async () => {
     if (!(typeof document !== 'undefined' && document.visibilityState === 'hidden')) await sync();
     schedule();
-  }, hidden ? 60_000 : fast ? 10_000 : 30_000);
+  }, peopleSyncMs({ hidden, fast, live: people.peek().some((p) => p.theyShare || p.askedMe || p.iAsked) }));
 }
 
 /** Starts syncing (at launch) and keeps it going. */

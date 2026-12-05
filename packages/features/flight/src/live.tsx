@@ -1,9 +1,9 @@
 import { computed, effect, signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { distance, formatArrival, formatClock, formatDuration, greatCircle, type LngLat } from '@nm/core';
+import { distance, idlePollMs, formatArrival, formatClock, formatDuration, greatCircle, type LngLat } from '@nm/core';
 import { arrivalSections, back, ensureLayer, EMPTY, Icon, isDark, open, providers, setGeoJSON, sheet, units, viewStack, type FeatureContext, type ViewProps } from '@nm/core/app';
-import { clampBbox, coverCircles, flightPosition, flightRouteTool, flightTrackTool, liveFlights, tools, type AircraftPosition, type Bbox, type FlightRoute, type LiveAircraft, type TrackPoint } from '@nm/tools';
+import { clampBbox, coverCircles, flightPosition, flightRouteTool, flightTrackTool, liveFlights, isRelayPaused, RELAY_PAUSED_TEXT, tools, type AircraftPosition, type Bbox, type FlightRoute, type LiveAircraft, type TrackPoint } from '@nm/tools';
 import { altitudeReadout, headingReadout, speedReadout } from './format.ts';
 import { addLiveIcons, altitudeBand, BANDS, iconId } from './live-icons.ts';
 import { EMERGENCY_SQUAWKS, filters, GROUPS, isFiltered, isSaved, KIND_NAME, NO_FILTERS, passes, savedFlights, setFilters, toggleSaved, type Group, type SavedFlight } from './live-filters.ts';
@@ -27,7 +27,7 @@ interface Feed extends LiveAircraft {
 }
 
 export const feed = signal<Feed | null>(null);
-export const feedState = signal<'idle' | 'loading' | 'ok' | 'error'>('idle');
+export const feedState = signal<'idle' | 'loading' | 'ok' | 'error' | 'paused'>('idle');
 export const selectedHex = signal<string | null>(null);
 export const followSelected = signal(true);
 /** Extra details for the picked aircraft (type, registration) when the wide feed lacks them. */
@@ -149,9 +149,10 @@ async function refresh(force = false) {
     feed.value = { ...res, aircraft: kept, receivedAt: Date.now(), box };
     feedState.value = 'ok';
     noteTrail();
-  } catch {
+  } catch (e) {
     if (s !== seq || !running) return;
-    feedState.value = 'error';
+    feedState.value = isRelayPaused(e) ? 'paused' : 'error';
+    if (isRelayPaused(e)) return schedule(10 * 60_000);
   }
   const got = feed.peek();
   // The fallback around the middle (OpenSky out) costs four calls: a little less often.
@@ -198,9 +199,12 @@ async function keepSelected(list: AircraftPosition[], prev: AircraftPosition | n
 }
 let lostSince: { hex: string; at: number } | null = null;
 
+/** When the map was last moved or brought back into view; an untouched map polls less often. */
+let activeAt = Date.now();
+
 function schedule(ms: number) {
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(() => void refresh(), Math.max(1000, ms));
+  refreshTimer = setTimeout(() => void refresh(), Math.max(1000, idlePollMs(ms, Date.now() - activeAt, !!selectedHex.peek())));
 }
 
 function noteTrail() {
@@ -263,6 +267,7 @@ function start() {
     // The style is still loading: addLayers adds them when it is ready.
   }
   feedState.value = 'idle';
+  activeAt = Date.now();
   void refresh(true);
   ticker = setInterval(tick, 1000);
   map.on('moveend', onMove);
@@ -287,10 +292,12 @@ function stop() {
 }
 
 const onMove = () => {
+  activeAt = Date.now();
   clearTimeout(moveTimer);
   moveTimer = setTimeout(() => void refresh(), 500);
 };
 const onVisible = () => {
+  activeAt = Date.now();
   if (document.visibilityState === 'visible') void refresh();
 };
 
@@ -576,7 +583,7 @@ function FeedStatus() {
   if (!f) {
     return (
       <p class="live-status" role="status">
-        {st === 'error' ? 'לא הצלחנו לטעון טיסות כרגע. ננסה שוב בעוד רגע.' : 'טוענים את הטיסות שבמפה…'}
+        {st === 'paused' ? RELAY_PAUSED_TEXT : st === 'error' ? 'לא הצלחנו לטעון טיסות כרגע. ננסה שוב בעוד רגע.' : 'טוענים את הטיסות שבמפה…'}
       </p>
     );
   }
@@ -604,6 +611,7 @@ function FeedStatus() {
           · עודכן לפני {ago(now.value - f.receivedAt)} · {src}
         </span>
         {st === 'error' && <span class="flight-error"> · העדכון האחרון נכשל</span>}
+        {st === 'paused' && <span class="flight-error"> · {RELAY_PAUSED_TEXT}</span>}
       </p>
       {f.note && <p class="small live-note">{f.note}</p>}
       {f.source === 'world' && f.pending ? <p class="small live-note">טוענים את שאר העולם, אזור אחרי אזור…</p> : null}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agoText, alertFires, alertSummary, alertText, endOfDay, freshness, initialsOf, insideFence, movingText, normalizeCode, personColor, prettyCode, shareLeft, shareSeconds, shareUntil, tzOffsetMinutes } from './people.ts';
+import { agoText, alertFires, alertSummary, alertText, endOfDay, freshness, initialsOf, insideFence, movingText, normalizeCode, peopleSyncMs, personColor, prettyCode, shareLeft, shareSeconds, shareUntil, tzOffsetMinutes } from './people.ts';
 import { parseUrl } from './url-state.ts';
 import { providersFromEnv, withDevOverrides } from './config.ts';
 
@@ -110,5 +110,14 @@ describe('people: config and links', () => {
   it('parses invite links', () => {
     expect(parseUrl('https://a.test/?invite=ABCDEFGH2345').invite).toBe('ABCDEFGH2345');
     expect(parseUrl('https://a.test/?invite=<script>').invite).toBeUndefined();
+  });
+});
+
+describe('peopleSyncMs', () => {
+  it('polls slowly when nobody shares anything live', () => {
+    expect(peopleSyncMs({ hidden: false, fast: false, live: false })).toBe(180_000);
+    expect(peopleSyncMs({ hidden: false, fast: false, live: true })).toBe(30_000);
+    expect(peopleSyncMs({ hidden: false, fast: true, live: false })).toBe(10_000);
+    expect(peopleSyncMs({ hidden: true, fast: true, live: true })).toBe(60_000);
   });
 });

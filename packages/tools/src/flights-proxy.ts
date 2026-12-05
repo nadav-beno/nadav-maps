@@ -34,6 +34,8 @@ export interface RelayOptions {
   /** How long one sweep runs, and the gaps between requests per feed (tests). */
   sweepMs?: number;
   sweepGaps?: number[];
+  /** True when the month's Edge Function calls are near the free cap (usage-meter.ts): browsers get 503 "paused". */
+  paused?: () => boolean;
 }
 
 /** One sweep at a time per instance (the shared budget in the store limits them across instances). */
@@ -95,6 +97,8 @@ export async function handleFlightsRelay(req: Request, upstream: typeof fetch = 
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (req.method !== 'POST') return reply(405, '{"error":"POST only"}');
   if (origin && !headers['access-control-allow-origin']) return reply(403, '{"error":"origin not allowed"}');
+  // Near the month's free cap: the map shows the layer as unavailable instead of the project being restricted.
+  if (origin && opts.paused?.()) return reply(503, '{"error":"paused"}');
 
   let input: RelayRequest;
   try {
