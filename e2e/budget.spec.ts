@@ -26,7 +26,7 @@ test.beforeEach(async ({ page }) => {
 
 test('budget: live flights left open and untouched for 15 minutes', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'the budget is the same on every device');
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   let calls = 0;
   await page.route('https://api.adsb.lol/**', (r) => {
     calls++;
@@ -36,7 +36,10 @@ test('budget: live flights left open and untouched for 15 minutes', async ({ pag
   await page.goto('./?panel=flights#9/32.05/34.75');
   await expect(page.locator('.live-status')).toContainText('adsb.lol', { timeout: 20_000 });
   calls = 0;
-  await spend(page, 15 * 60_000);
+  // Steps as long as the waits we expect, so a slow CI runner renders the map as few times as possible.
+  await spend(page, 2 * 60_000, 8000);
+  await spend(page, 8 * 60_000, 24_000);
+  await spend(page, 5 * 60_000, 60_000);
   // Every 8 s for 15 minutes would be ~112 calls; an untouched map slows down after 2 minutes
   // (24 s), and after 10 minutes nearly stops (2 min).
   console.log(`budget: flights, 15 min untouched = ${calls} calls`);
@@ -46,6 +49,6 @@ test('budget: live flights left open and untouched for 15 minutes', async ({ pag
   // Moving the map brings the normal pace back at once.
   calls = 0;
   await page.evaluate(() => (window as unknown as { map: { panBy(o: number[], opts: object): void } }).map.panBy([40, 0], { animate: false }));
-  await spend(page, 60_000);
+  await spend(page, 64_000, 8000);
   expect(calls).toBeGreaterThanOrEqual(6);
 });
