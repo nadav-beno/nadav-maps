@@ -189,3 +189,14 @@ export function alertSummary(kind: AlertKind, label?: string | null): string {
   const l = label?.trim();
   return kind === 'arrive' ? `בהגעה ${pre('ל', l || 'מקום')}` : `ביציאה ${pre('מ', l || 'המקום')}`;
 }
+
+/**
+ * How long until the next friends' snapshot. Fast while a people screen is open or I am sharing;
+ * every half minute while someone shares with me or a request is waiting; otherwise every few
+ * minutes, since there is nothing live to show (each snapshot is one database call).
+ */
+export function peopleSyncMs(o: { hidden: boolean; fast: boolean; live: boolean }): number {
+  if (o.hidden) return 60_000;
+  if (o.fast) return 10_000;
+  return o.live ? 30_000 : 180_000;
+}

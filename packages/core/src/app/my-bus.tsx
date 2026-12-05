@@ -5,7 +5,7 @@
  * the features pass in how to fetch a stop's departures (core cannot call tools itself).
  */
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { busToStopM, matchDeparture } from '../my-bus.ts';
+import { busToStopM, matchDeparture, myBusRefreshMs } from '../my-bus.ts';
 import { formatDistance } from '../format.ts';
 import type { Departure, LngLat, TransitLeg } from '../types.ts';
 import { lineColors } from './transit-ui.tsx';
@@ -16,34 +16,41 @@ import { Icon } from './icon.tsx';
 /** Departures at the stops around a point, live where the region has them. */
 export type FetchDepartures = (at: LngLat, signal: AbortSignal) => Promise<Departure[]>;
 
-export const MY_BUS_REFRESH_MS = 20_000;
-
 /**
  * Polls the boarding stop of `leg` while the page is visible and reports its live arrival (or
- * null when the feed has nothing for that trip). Returns a stop function.
+ * null when the feed has nothing for that trip). Often near the bus's arrival, rarely while it
+ * is far off (`myBusRefreshMs`), or every `everyMs` when given. Returns a stop function.
  */
-export function watchMyBus(leg: TransitLeg, fetchDepartures: FetchDepartures, onUpdate: (d: Departure | null) => void, everyMs = MY_BUS_REFRESH_MS): () => void {
+export function watchMyBus(leg: TransitLeg, fetchDepartures: FetchDepartures, onUpdate: (d: Departure | null) => void, everyMs?: number): () => void {
   let stopped = false;
   let ac: AbortController | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last: Departure | null = null;
+  const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  const next = () => {
+    clearTimeout(timer);
+    if (!stopped) timer = setTimeout(tick, everyMs ?? myBusRefreshMs(last, leg));
+  };
   const tick = async () => {
-    if (stopped || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+    if (stopped) return;
+    if (hidden()) return next();
     ac?.abort();
     const mine = (ac = new AbortController());
     try {
       const deps = await fetchDepartures([leg.from.lng, leg.from.lat], mine.signal);
-      if (!stopped && !mine.signal.aborted) onUpdate(matchDeparture(leg, deps));
+      if (!stopped && !mine.signal.aborted) onUpdate((last = matchDeparture(leg, deps)));
     } catch {
       /* keep the last answer; the next tick tries again */
     }
+    if (!mine.signal.aborted) next();
   };
   void tick();
-  const timer = setInterval(tick, everyMs);
   const onVis = () => document.visibilityState === 'visible' && void tick();
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
   return () => {
     stopped = true;
     ac?.abort();
-    clearInterval(timer);
+    clearTimeout(timer);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
   };
 }

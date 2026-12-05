@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToTrail, applyLiveDeparture, busPathToStop, matchDeparture, nextRideIndex, normLine } from './my-bus.ts';
+import { addToTrail, applyLiveDeparture, busPathToStop, matchDeparture, myBusRefreshMs, nextRideIndex, normLine } from './my-bus.ts';
 import type { Departure, TransitItinerary, TransitLeg } from './types.ts';
 
 const T0 = Date.parse('2026-11-29T08:00:00Z');
@@ -99,5 +99,20 @@ describe('addToTrail', () => {
     for (let i = 1; i <= 5; i++) t = addToTrail(t, [34.77 + i * 0.001, 32.07], 3);
     expect(t).toHaveLength(3);
     expect(t[2][0]).toBeCloseTo(34.775, 6);
+  });
+});
+
+describe('myBusRefreshMs', () => {
+  const now = Date.parse('2026-12-05T10:00:00Z');
+  const leg = { kind: 'ride', line: '18', start: '2026-12-05T10:40:00Z', from: { lng: 0, lat: 0 } } as unknown as TransitLeg;
+  const dep = (min: number) => ({ time: new Date(now + min * 60_000).toISOString() }) as Departure;
+  it('follows the bus closely only when it is near', () => {
+    expect(myBusRefreshMs(dep(5), leg, now)).toBe(20_000);
+    expect(myBusRefreshMs(dep(-1), leg, now)).toBe(20_000);
+    expect(myBusRefreshMs(dep(20), leg, now)).toBe(45_000);
+    expect(myBusRefreshMs(dep(60), leg, now)).toBe(90_000);
+  });
+  it('uses the planned time until the feed has the trip', () => {
+    expect(myBusRefreshMs(null, leg, now)).toBe(90_000);
   });
 });

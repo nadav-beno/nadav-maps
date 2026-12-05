@@ -1,0 +1,48 @@
+# Daily check of the month's Supabase Edge Function calls (counted by the functions themselves,
+# supabase/migrations/*_relay_usage.sql). The Free Plan allows 500,000 a month for the project;
+# at 70% this opens an issue (GitHub notifies the repository owner), and the functions pause the
+# live layers for browsers by themselves at 90%. Reads only public counts with the publishable key.
+name: Usage check
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: https://wysmzvzpmtptckngegvo.supabase.co
+      SUPABASE_KEY: sb_publishable_txwuxSDdPQ0klEGxBcSHGA_m-yr6xYv
+      CAP: '500000'
+      WARN_AT: '0.7'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Read this month's calls
+        id: usage
+        run: |
+          set -euo pipefail
+          body=$(curl -fsS -X POST "$SUPABASE_URL/rest/v1/rpc/relay_usage_month" \
+            -H "apikey: $SUPABASE_KEY" -H "authorization: Bearer $SUPABASE_KEY" -H 'content-type: application/json' -d '{}') || {
+            echo "::warning::relay_usage_month is not there yet (run supabase/migrations/20261205000000_relay_usage.sql)"; exit 0; }
+          echo "$body"
+          calls=$(echo "$body" | jq -r '.calls // 0')
+          month=$(echo "$body" | jq -r '.month')
+          pct=$(awk -v c="$calls" -v cap="$CAP" 'BEGIN { printf "%.0f", 100 * c / cap }')
+          echo "### Edge Function calls, $month: $calls of $CAP ($pct%)" >> "$GITHUB_STEP_SUMMARY"
+          echo "$body" | jq -r '.by_fn | to_entries[] | "- \(.key): \(.value)"' >> "$GITHUB_STEP_SUMMARY"
+          over=$(awk -v c="$calls" -v cap="$CAP" -v w="$WARN_AT" 'BEGIN { print (c >= cap * w) ? 1 : 0 }')
+          echo "calls=$calls" >> "$GITHUB_OUTPUT"; echo "month=$month" >> "$GITHUB_OUTPUT"; echo "pct=$pct" >> "$GITHUB_OUTPUT"; echo "over=$over" >> "$GITHUB_OUTPUT"
+      - name: Open an issue at 70%
+        if: steps.usage.outputs.over == '1'
+        run: |
+          title="Supabase Edge Function calls at ${{ steps.usage.outputs.pct }}% (${{ steps.usage.outputs.month }})"
+          open=$(gh api "repos/${{ github.repository }}/issues?state=open&per_page=100" --jq '[.[] | select(.title | startswith("Supabase Edge Function calls at"))] | length')
+          if [ "$open" != "0" ]; then echo "An issue is already open"; exit 0; fi
+          gh api "repos/${{ github.repository }}/issues" -f title="$title" -f body="This month: ${{ steps.usage.outputs.calls }} of $CAP free Edge Function calls. At 90% the live layers (your bus, flights, ships) pause for browsers until the month ends. Options: put the Cloudflare cache in front of the relay (scale plan, step 2), or raise RELAY_MONTHLY_LIMIT."

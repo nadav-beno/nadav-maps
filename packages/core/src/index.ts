@@ -33,6 +33,7 @@ export * from './places-index.ts';
 export * from './ais.ts';
 export * from './people.ts';
 export * from './my-bus.ts';
+export * from './poll.ts';
 export * from './compass.ts';
 export * from './road-alerts.ts';
 export * from './reviews.ts';
