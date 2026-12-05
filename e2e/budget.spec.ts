@@ -32,6 +32,9 @@ test('budget: live flights left open and untouched for 15 minutes', async ({ pag
     calls++;
     return r.fulfill({ json: { ...adsbAreaResponse(), now: Date.now() }, headers: cors });
   });
+  // A small window: every clock step redraws the map, and this test must not slow down the
+  // tests that run beside it on a CI runner with software WebGL.
+  await page.setViewportSize({ width: 480, height: 360 });
   await page.clock.install();
   await page.goto('./?panel=flights#9/32.05/34.75');
   await expect(page.locator('.live-status')).toContainText('adsb.lol', { timeout: 20_000 });
