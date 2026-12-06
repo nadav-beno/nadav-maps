@@ -1,4 +1,4 @@
-import { closeness, distance, fuzzyScore, isBigArea, samePlace, lineLength, sampleLine, snapToLine, nameIndex, namesFileIndex, namesFileIndexNow, normalizeQuery, parsePlaceId, prepareQuery, queryVariants, regionAt, suggestCorrections, swapKeyboardLayout, trafficProvider, type BBox, type BusTrip, type Correction, type Departure, type LiveVehicle, type LngLat, type Place, type PreparedQuery } from '@nm/core';
+import { closeness, distance, fuzzyScore, isBigArea, mergeLiveVehicles, samePlace, lineLength, sampleLine, snapToLine, nameIndex, namesFileIndex, namesFileIndexNow, normalizeQuery, parsePlaceId, prepareQuery, queryVariants, regionAt, suggestCorrections, swapKeyboardLayout, trafficProvider, type BBox, type BusTrip, type Correction, type Departure, type LiveVehicle, type LngLat, type Place, type PreparedQuery } from '@nm/core';
 import { z } from 'zod';
 import { CATEGORIES, categoryById } from '../categories.ts';
 import { defineTool, ProviderError, type ToolContext } from '../define.ts';
@@ -495,30 +495,36 @@ export const transitVehiclesTool = defineTool({
   input: z.object({
     bbox: z.tuple([lng, lat, lng, lat]).describe('[west, south, east, north]').refine(([w, s, e, n]) => e > w && n > s && e - w <= 1 && n - s <= 1, 'bbox must be at most 1° by 1°'),
     zoom: z.number().min(0).max(22).default(14).describe('Map zoom: lower zooms return only rail and other major modes'),
+    sources: z
+      .array(z.enum(['openbus', 'transitous']))
+      .optional()
+      .describe('Ask only these feeds (default both). A map asks each on its own, so the fast one shows without waiting for the slow one.'),
   }),
   run: async (input, ctx): Promise<LiveVehicles> => {
     const bbox = input.bbox as BBox;
     const center: LngLat = [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2];
-    const gps = regionAt(center).busPositions === 'open-bus' && !!ctx.config.openBusUrl;
+    const want = new Set(input.sources ?? ['openbus', 'transitous']);
+    const gps = want.has('openbus') && regionAt(center).busPositions === 'open-bus' && !!ctx.config.openBusUrl;
     const now = Date.now();
     const [buses, computed] = await Promise.allSettled([
       gps ? openBusVehicles(ctx, bbox, now) : Promise.resolve(null),
-      ctx.config.transitUrl ? transitVehicles(ctx, bbox, input.zoom, now) : Promise.reject(new ProviderError('תחבורה ציבורית לא מוגדרת בשרת הזה.', undefined, 'transit')),
+      !want.has('transitous')
+        ? Promise.resolve(null)
+        : ctx.config.transitUrl
+          ? transitVehicles(ctx, bbox, input.zoom, now)
+          : Promise.reject(new ProviderError('תחבורה ציבורית לא מוגדרת בשרת הזה.', undefined, 'transit')),
     ]);
     const measured = buses.status === 'fulfilled' ? buses.value : null;
-    if (!measured && computed.status === 'rejected') throw computed.reason;
+    const moving = computed.status === 'fulfilled' ? computed.value : null;
+    // Nothing came back from what was asked: say why.
+    if (!measured && !moving) {
+      if (gps && buses.status === 'rejected') throw buses.reason;
+      if (computed.status === 'rejected') throw computed.reason;
+    }
     const sources: LiveVehicles['sources'] = [];
-    let vehicles: LiveVehicle[] = [];
-    if (measured) {
-      sources.push('openbus');
-      vehicles = measured;
-    }
-    if (computed.status === 'fulfilled') {
-      sources.push('transitous');
-      // Where buses report their own positions, computed buses would only be duplicates.
-      vehicles = vehicles.concat(measured ? computed.value.filter((v) => v.mode !== 'bus' && v.mode !== 'coach') : computed.value);
-    }
-    return { vehicles, sources };
+    if (measured) sources.push('openbus');
+    if (moving) sources.push('transitous');
+    return { vehicles: mergeLiveVehicles(measured, moving), sources };
   },
 });
 

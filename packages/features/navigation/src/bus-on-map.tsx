@@ -15,7 +15,14 @@ import { EMPTY, ensureLayer, etaLabel, Icon, lineColors, setGeoJSON } from '@nm/
 
 export interface BusDrawing {
   leg: TransitLeg;
-  dep: Departure;
+  /** The live arrival (null: none yet, the pin is placed from the timetable). */
+  dep: Departure | null;
+  /** Where to draw the pin now: the last fix, moved on along its road, or the timetable's guess. */
+  at: LngLat;
+  /** Placed by the timetable, not by the bus itself: drawn lighter. */
+  estimate?: boolean;
+  /** When it reaches your stop (ISO). */
+  eta: string;
   /** The road from the bus to your stop (at least the bus and the stop). */
   ahead: LngLat[];
   /** The road the bus came along, oldest first (may be empty). */
@@ -51,9 +58,9 @@ let el: HTMLDivElement | null = null;
 let at: LngLat | null = null;
 let anim = 0;
 
-function Pin({ line, bg, fg, eta }: { line: string; bg: string; fg: string; eta: string }) {
+function Pin({ line, bg, fg, eta, estimate }: { line: string; bg: string; fg: string; eta: string; estimate?: boolean }) {
   return (
-    <div class="tnav-mybus-pin" style={{ '--bus-bg': bg, '--bus-fg': fg }}>
+    <div class={`tnav-mybus-pin${estimate ? ' estimate' : ''}`} style={{ '--bus-bg': bg, '--bus-fg': fg }}>
       <span class="tnav-mybus-ring" aria-hidden="true" />
       <span class="tnav-mybus-ring late" aria-hidden="true" />
       <span class="tnav-mybus-body">
@@ -67,19 +74,19 @@ function Pin({ line, bg, fg, eta }: { line: string; bg: string; fg: string; eta:
 
 /** Draws (or moves) your bus and its road; `now` is the clock the ETA counts from. */
 export function drawBus(map: MapLibreMap, b: BusDrawing, now = Date.now()) {
-  if (!b.dep.vehicle) return hideBus(map);
-  const c = lineColors(b.leg.mode ?? 'bus', b.leg.color ?? b.dep.color, b.leg.textColor ?? b.dep.textColor);
-  const target: LngLat = [b.dep.vehicle.lng, b.dep.vehicle.lat];
+  const c = lineColors(b.leg.mode ?? 'bus', b.leg.color ?? b.dep?.color, b.leg.textColor ?? b.dep?.textColor);
+  const target = b.at;
+  const line = b.dep?.line ?? b.leg.line ?? '';
   if (!el) {
     el = document.createElement('div');
     el.className = 'tnav-mybus';
   }
-  el.setAttribute('aria-label', `האוטובוס שלך, קו ${b.dep.line}`);
-  render(<Pin line={b.dep.line} bg={c.bg} fg={c.fg} eta={etaLabel(b.dep.time, now)} />, el);
+  el.setAttribute('aria-label', b.estimate ? `האוטובוס שלך, קו ${line}, מיקום משוער לפי לוח הזמנים` : `האוטובוס שלך, קו ${line}`);
+  render(<Pin line={line} bg={c.bg} fg={c.fg} eta={etaLabel(b.eta, now)} estimate={b.estimate} />, el);
   if (!marker) {
     marker = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat(target).addTo(map);
     at = target;
-  } else glide(target);
+  } else if (!at || Math.abs(at[0] - target[0]) > 1e-7 || Math.abs(at[1] - target[1]) > 1e-7) glide(target);
   setGeoJSON(map, AHEAD, b.ahead.length >= 2 ? { type: 'Feature', properties: { bg: c.bg }, geometry: { type: 'LineString', coordinates: b.ahead } } : EMPTY);
   setGeoJSON(map, PAST, b.past.length >= 2 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: b.past } } : EMPTY);
   setGeoJSON(
@@ -89,15 +96,20 @@ export function drawBus(map: MapLibreMap, b: BusDrawing, now = Date.now()) {
   );
 }
 
-/** Eases the pin from where it is to the new fix over a second and a half, then stops. */
+/**
+ * Moves the pin from where it is to `target`: a new fix eases in over a second and a half; the
+ * small steps it drives on between fixes (one a second) are linear, so it rolls on steadily.
+ */
 function glide(target: LngLat) {
   const from = at ?? target;
+  const step = Math.abs(from[0] - target[0]) < 6e-4 && Math.abs(from[1] - target[1]) < 6e-4;
+  const ms = step ? 1000 : 1500;
   const t0 = performance.now();
   const id = ++anim;
   const frame = () => {
     if (id !== anim || !marker) return;
-    const k = Math.min(1, (performance.now() - t0) / 1500);
-    const e = 1 - (1 - k) ** 3;
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    const e = step ? k : 1 - (1 - k) ** 3;
     at = [from[0] + (target[0] - from[0]) * e, from[1] + (target[1] - from[1]) * e];
     marker.setLngLat(at);
     if (k < 1) requestAnimationFrame(frame);
@@ -106,9 +118,9 @@ function glide(target: LngLat) {
 }
 
 /** Updates only the minutes on the pin (between fixes, as the clock runs). */
-export function retimeBus(dep: Departure | null | undefined, now = Date.now()) {
+export function retimeBus(time: string | undefined, now = Date.now()) {
   const eta = el?.querySelector('.tnav-mybus-eta');
-  if (eta && dep) eta.textContent = etaLabel(dep.time, now);
+  if (eta && time) eta.textContent = etaLabel(time, now);
 }
 
 export function hideBus(map: MapLibreMap | undefined) {

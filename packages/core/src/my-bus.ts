@@ -146,3 +146,67 @@ export function myBusRefreshMs(dep: Departure | null, leg: TransitLeg, now = Dat
   if (min <= 25) return 45_000;
   return 90_000;
 }
+
+/** The point `m` metres along `line`, and the rest of the line from there. */
+function splitAtM(line: LngLat[], m: number): { at: LngLat; rest: LngLat[] } {
+  let left = Math.max(0, m);
+  for (let i = 0; i < line.length - 1; i++) {
+    const d = distance(line[i], line[i + 1]);
+    if (left <= d) {
+      const f = d ? left / d : 0;
+      const at: LngLat = [line[i][0] + (line[i + 1][0] - line[i][0]) * f, line[i][1] + (line[i + 1][1] - line[i][1]) * f];
+      return { at, rest: [at, ...line.slice(i + 1)] };
+    }
+    left -= d;
+  }
+  const end = line[line.length - 1];
+  return { at: end, rest: [end] };
+}
+
+/** Faster than this between fixes is never assumed in town (km/h). */
+const DRIFT_MAX_KPH = 45;
+
+/**
+ * Where your bus probably is now, between two fixes of the feed: moved on along the road it takes
+ * to your stop (`ahead`, from its last fix to the stop), at the pace that brings it there at its
+ * predicted arrival, never faster than a town bus and never past the stop. So the pin keeps going
+ * on its route instead of standing still for the 20-90 s between updates. `rest` is the road
+ * still ahead of that point.
+ */
+export function busAheadAt(ahead: LngLat[], fixAt: number, eta: number, now: number): { at: LngLat; rest: LngLat[] } {
+  if (ahead.length < 2 || !Number.isFinite(fixAt) || now <= fixAt) return { at: ahead[0], rest: ahead };
+  const total = lineLength(ahead);
+  const leftS = (eta - fixAt) / 1000;
+  const maxMps = DRIFT_MAX_KPH / 3.6;
+  const mps = Number.isFinite(leftS) && leftS > 0 ? Math.min(total / leftS, maxMps) : maxMps;
+  // A feed that went quiet: stop guessing after a few minutes rather than drive on blind.
+  const s = Math.min(now - fixAt, 4 * 60_000) / 1000;
+  return splitAtM(ahead, Math.min(total, mps * s));
+}
+
+/**
+ * Where a bus on this timetable trip is at time `t` by its stop times (shifted by `delayMs` when
+ * the live feed knows how late it runs), on its own road: between the two stops it runs between
+ * then, or waiting at its first stop before it leaves. Null when the trip has no path or times,
+ * or it has already ended. For when the feed has no position for your bus: it still shows on its
+ * route, as an estimate.
+ */
+export function tripPositionAt(trip: BusTrip | null | undefined, t: number, delayMs = 0): LngLat | null {
+  const g = trip?.geometry;
+  if (!g || g.length < 2) return null;
+  const timed = trip!.stops
+    .map((s) => ({ at: s.time ? Date.parse(s.time) + delayMs : NaN, p: [s.lng, s.lat] as LngLat }))
+    .filter((s) => Number.isFinite(s.at));
+  if (timed.length < 2 || t > timed[timed.length - 1].at) return null;
+  if (t <= timed[0].at) return alongM(g, timed[0].p).point;
+  for (let i = 0; i < timed.length - 1; i++) {
+    const a = timed[i];
+    const b = timed[i + 1];
+    if (t > b.at) continue;
+    const ma = alongM(g, a.p).m;
+    const mb = alongM(g, b.p).m;
+    const f = b.at > a.at ? (t - a.at) / (b.at - a.at) : 1;
+    return splitAtM(g, ma + (Math.max(ma, mb) - ma) * f).at;
+  }
+  return null;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alongLine, israelHeadsign, vehicleEndsAt, vehiclePositionAt } from './vehicles.ts';
+import { alongLine, bboxInside, glide, israelHeadsign, mergeLiveVehicles, vehicleEndsAt, vehiclePositionAt, type LiveVehicle } from './vehicles.ts';
 
 describe('live vehicles', () => {
   it('finds a point part way along a line, with its heading', () => {
@@ -36,5 +36,35 @@ describe('live vehicles', () => {
     expect(israelHeadsign('חניון רכבת מלחה/דרך יצחק מודעי-ירושלים<->בנייני האומה/הנשיא השישי-ירושלים-2א')).toBe('בנייני האומה, ירושלים');
     expect(israelHeadsign('ת. מרכזית רמלה-רמלה<->שדרות החשמונאים/לב העיר-מודיעין מכבים רעות-10')).toBe('שדרות החשמונאים, מודיעין מכבים רעות');
     expect(israelHeadsign(undefined)).toBeUndefined();
+  });
+});
+
+describe('drawing live vehicles fast and smoothly', () => {
+  const v = (id: string, mode: LiveVehicle['mode'], source: LiveVehicle['source']): LiveVehicle => ({ id, mode, line: id, source, lng: 0, lat: 0, at: '' });
+
+  it('GPS buses replace computed buses; without GPS the computed ones stand in', () => {
+    const gps = [v('18', 'bus', 'gps')];
+    const computed = [v('5', 'bus', 'schedule'), v('R', 'tram', 'realtime')];
+    expect(mergeLiveVehicles(gps, computed).map((x) => x.id)).toEqual(['18', 'R']);
+    expect(mergeLiveVehicles(null, computed).map((x) => x.id)).toEqual(['5', 'R']);
+    expect(mergeLiveVehicles([], computed).map((x) => x.id)).toEqual(['R']);
+    expect(mergeLiveVehicles(gps, null).map((x) => x.id)).toEqual(['18']);
+    expect(mergeLiveVehicles(null, null)).toEqual([]);
+  });
+
+  it('knows when the screen is still inside the area already fetched', () => {
+    expect(bboxInside([1, 1, 2, 2], [0, 0, 3, 3])).toBe(true);
+    expect(bboxInside([1, 1, 3.5, 2], [0, 0, 3, 3])).toBe(false);
+  });
+
+  it('glides a bus to its new fix instead of jumping, but not across town', () => {
+    const from: [number, number] = [34.78, 32.07];
+    const to: [number, number] = [34.781, 32.071];
+    expect(glide(from, to, 0)).toEqual(from);
+    const mid = glide(from, to, 750);
+    expect(mid[0]).toBeCloseTo(34.7805, 4);
+    expect(glide(from, to, 1500)).toEqual(to);
+    expect(glide(undefined, to, 10)).toEqual(to);
+    expect(glide([34.7, 32.0], to, 10)).toEqual(to);
   });
 });

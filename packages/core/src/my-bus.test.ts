@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToTrail, applyLiveDeparture, busPathToStop, matchDeparture, myBusRefreshMs, nextRideIndex, normLine } from './my-bus.ts';
+import { addToTrail, applyLiveDeparture, busAheadAt, busPathToStop, tripPositionAt, matchDeparture, myBusRefreshMs, nextRideIndex, normLine } from './my-bus.ts';
 import type { Departure, TransitItinerary, TransitLeg } from './types.ts';
 
 const T0 = Date.parse('2026-11-29T08:00:00Z');
@@ -114,5 +114,45 @@ describe('myBusRefreshMs', () => {
   });
   it('uses the planned time until the feed has the trip', () => {
     expect(myBusRefreshMs(null, leg, now)).toBe(90_000);
+  });
+});
+
+describe('your bus keeps moving on its route', () => {
+  // A straight road east, about 950 m long.
+  const road: [number, number][] = [[34.77, 32.07], [34.775, 32.07], [34.78, 32.07]];
+  const t = Date.parse('2026-12-06T10:00:00Z');
+
+  it('drives on from its last fix toward your stop, to arrive when predicted', () => {
+    // Fix now, arrival in 2 minutes: half way after one minute.
+    const half = busAheadAt(road, t, t + 120_000, t + 60_000);
+    expect(half.at[0]).toBeCloseTo(34.775, 3);
+    expect(half.rest[0]).toEqual(half.at);
+    expect(half.rest.at(-1)).toEqual(road[2]);
+    // Never past the stop, and still where it was seen at the moment of the fix.
+    expect(busAheadAt(road, t, t + 120_000, t + 10 * 60_000).at[0]).toBeCloseTo(34.78, 6);
+    expect(busAheadAt(road, t, t + 120_000, t).at).toEqual(road[0]);
+  });
+
+  it('never assumes a town bus faster than 45 km/h, even when it is said to be due', () => {
+    // Due now: in 20 s it covers at most 250 m, about 0.0026° here.
+    const p = busAheadAt(road, t, t, t + 20_000);
+    expect(p.at[0] - 34.77).toBeGreaterThan(0.002);
+    expect(p.at[0] - 34.77).toBeLessThan(0.0028);
+  });
+
+  it('with no live position, puts the bus on its road by the timetable and its delay', () => {
+    const trip = {
+      geometry: road,
+      stops: [
+        { name: 'א', lng: 34.77, lat: 32.07, time: new Date(t).toISOString() },
+        { name: 'ב', lng: 34.78, lat: 32.07, time: new Date(t + 4 * 60_000).toISOString() },
+      ],
+    };
+    expect(tripPositionAt(trip, t - 60_000)?.[0]).toBeCloseTo(34.77, 5);
+    expect(tripPositionAt(trip, t + 2 * 60_000)?.[0]).toBeCloseTo(34.775, 3);
+    // Two minutes late: at t+2 it is only leaving its first stop.
+    expect(tripPositionAt(trip, t + 2 * 60_000, 2 * 60_000)?.[0]).toBeCloseTo(34.77, 4);
+    expect(tripPositionAt(trip, t + 10 * 60_000)).toBeNull();
+    expect(tripPositionAt(null, t)).toBeNull();
   });
 });

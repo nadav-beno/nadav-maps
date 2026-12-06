@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PROVIDERS } from '@nm/core';
 import { createToolClient } from './client.ts';
-import { israelDate, strideVehicles } from './providers/openbus.ts';
+import { clearStrideRoutes, israelDate, strideVehicles } from './providers/openbus.ts';
 import { motisVehicles } from './providers/transitous.ts';
 import { transitVehiclesTool } from './tools/index.ts';
 import { motisTrips, strideLocations, strideRoutes } from '../../../e2e/vehicles-fixture.ts';
@@ -11,6 +11,8 @@ const TLV: [number, number, number, number] = [34.76, 32.06, 34.80, 32.09];
 const PARIS: [number, number, number, number] = [2.33, 48.85, 2.36, 48.87];
 
 describe('live vehicles', () => {
+  beforeEach(() => clearStrideRoutes());
+
   it('groups MOTIS segments by trip and places each vehicle on its path', () => {
     const now = Date.now();
     const list = motisVehicles(motisTrips(now) as never, now);
@@ -79,6 +81,34 @@ describe('live vehicles', () => {
     const m = new URL(abroad[0]).searchParams;
     expect(m.get('min')).toBe('48.85000,2.33000');
     expect(m.get('max')).toBe('48.87000,2.36000');
+  });
+
+  it('asks one feed at a time when told to, so a map can show the fast one first', async () => {
+    const urls: string[] = [];
+    const client = createToolClient(DEFAULT_PROVIDERS, 'he', fakeFetch(urls));
+    const gps = await client.call(transitVehiclesTool, { bbox: TLV, zoom: 14, sources: ['openbus'] });
+    expect(gps.sources).toEqual(['openbus']);
+    expect(gps.vehicles.map((v) => v.line).sort()).toEqual(['18', '25']);
+    expect(urls.some((u) => u.includes('/map/trips'))).toBe(false);
+    urls.length = 0;
+    const moving = await client.call(transitVehiclesTool, { bbox: TLV, zoom: 14, sources: ['transitous'] });
+    expect(moving.sources).toEqual(['transitous']);
+    // Alone, Transitous's buses are kept: the map decides whether GPS buses replace them.
+    expect(moving.vehicles.map((v) => v.line).sort()).toEqual(['5', 'R']);
+    expect(urls.some((u) => u.includes('hasadna'))).toBe(false);
+    // GPS only, abroad: nothing to ask, an empty answer rather than an error.
+    const paris = await client.call(transitVehiclesTool, { bbox: PARIS, zoom: 14, sources: ['openbus'] });
+    expect(paris).toEqual({ vehicles: [], sources: [] });
+  });
+
+  it('remembers the day\'s line names, so a refresh is one Stride query, not two', async () => {
+    const urls: string[] = [];
+    const client = createToolClient(DEFAULT_PROVIDERS, 'he', fakeFetch(urls));
+    await client.call(transitVehiclesTool, { bbox: TLV, zoom: 14, sources: ['openbus'] }, { cache: false });
+    const again = await client.call(transitVehiclesTool, { bbox: TLV, zoom: 14, sources: ['openbus'] }, { cache: false });
+    expect(urls.filter((u) => u.includes('/siri_vehicle_locations/'))).toHaveLength(2);
+    expect(urls.filter((u) => u.includes('/gtfs_routes/'))).toHaveLength(1);
+    expect(again.vehicles.find((v) => v.line === '18')?.agency).toBe('דן');
   });
 
   it('refuses boxes wider than 1°', async () => {
