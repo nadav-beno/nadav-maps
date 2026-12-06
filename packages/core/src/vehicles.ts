@@ -111,3 +111,35 @@ export function israelHeadsign(longName?: string): string | undefined {
   const clean = [stop, city && !stop.includes(city) ? city : ''].filter(Boolean).join(', ');
   return clean || undefined;
 }
+
+/**
+ * Measured bus positions and computed ones together. Where buses report their own GPS position,
+ * computed buses would only be duplicates, so they are left out, unless the GPS feed failed or is
+ * slow (`gps` null): then the computed buses stand in, drawn as estimates.
+ */
+export function mergeLiveVehicles(gps: LiveVehicle[] | null, computed: LiveVehicle[] | null): LiveVehicle[] {
+  if (!gps) return computed ?? [];
+  if (!computed) return gps;
+  return gps.concat(computed.filter((v) => v.mode !== 'bus' && v.mode !== 'coach'));
+}
+
+/** Whether box `inner` lies inside box `outer` ([west, south, east, north]). */
+export function bboxInside(inner: readonly [number, number, number, number], outer: readonly [number, number, number, number]): boolean {
+  return inner[0] >= outer[0] && inner[1] >= outer[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
+}
+
+/** How long a reported bus glides from where it was drawn to its new fix (ms). */
+export const GLIDE_MS = 1500;
+
+/**
+ * Where to draw a bus `t` ms after its new fix arrived: on its way from where it was drawn
+ * (`from`) to the fix (`to`), eased, so it moves instead of jumping. Far jumps are not animated.
+ */
+export function glide(from: LngLat | undefined, to: LngLat, t: number, ms = GLIDE_MS): LngLat {
+  if (!from || t >= ms || t < 0) return to;
+  // About 2 km: a different bus under the same id, or a fix after a long gap.
+  if (Math.abs(from[0] - to[0]) > 0.02 || Math.abs(from[1] - to[1]) > 0.02) return to;
+  const f = t / ms;
+  const e = f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
+  return [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e];
+}

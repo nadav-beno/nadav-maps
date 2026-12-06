@@ -642,6 +642,8 @@ a.detail-body { color: var(--text); }
 .tnav-mybus-pin { position: relative; display: grid; place-items: center; transform: translate(-50%, -50%); width: 0; height: 0; }
 .tnav-mybus-ring { position: absolute; width: 46px; height: 46px; margin: -23px; left: 0; top: 0; border-radius: 50%; background: var(--bus-bg); opacity: 0; animation: tnav-bus-pulse 2s ease-out infinite; }
 .tnav-mybus-ring.late { animation-delay: 1s; }
+.tnav-mybus-pin.estimate .tnav-mybus-body { opacity: 0.7; }
+.tnav-mybus-pin.estimate .tnav-mybus-ring { display: none; }
 .tnav-mybus-body {
   position: absolute; display: inline-flex; align-items: center; gap: 3px; padding: 5px 10px 5px 8px; border-radius: 999px; white-space: nowrap;
   transform: translate(-50%, -50%); left: 0; top: 0; background: var(--bus-bg); color: var(--bus-fg); border: 3px solid #fff;
@@ -1276,6 +1278,9 @@ span.dep-locate { width: 40px; }
 /* Live ships */
 .ships-ctrl .icon { transform: none; }
 .transit-live-ctrl .icon { transform: none; }
+.transit-live-ctrl.loading .icon { animation: transit-live-wait 1.2s ease-in-out infinite; }
+@keyframes transit-live-wait { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .transit-live-ctrl.loading .icon { animation: none; opacity: 0.6; } }
 .layer-live { margin: 0 0 12px; }
 .layer-live .muted { margin: 6px 0 0; }
 .ship-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px var(--surface); }

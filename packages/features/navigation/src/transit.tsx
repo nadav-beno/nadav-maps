@@ -10,6 +10,7 @@ import {
   addToTrail,
   applyLiveDeparture,
   bboxOf,
+  busAheadAt,
   busPathToStop,
   busToStopM,
   distance,
@@ -19,6 +20,7 @@ import {
   lineLength,
   startTransitNav,
   transitAlertText,
+  tripPositionAt,
   updateTransitNav,
   type BusTrip,
   type Departure,
@@ -101,25 +103,72 @@ let busWatch: { leg: number; stop: () => void } | null = null;
 /** The trip of the watched ride (null: unknown) and the positions the bus was seen at. */
 let busTrip: BusTrip | null = null;
 let busTrail: LngLat[] = [];
+/** The last live arrival of the watched ride, and its road from that fix to your stop. */
+let busFix: { leg: TransitLeg; dep: Departure | null; path: ReturnType<typeof busPathToStop>; fixAt: number } | null = null;
+let driftTimer: ReturnType<typeof setInterval> | null = null;
 
 function stopBusWatch() {
   busWatch?.stop();
   busWatch = null;
   busTrip = null;
   busTrail = [];
+  busFix = null;
+  if (driftTimer) clearInterval(driftTimer);
+  driftTimer = null;
   hideBus(map);
 }
 
-/** Where your bus is on its way to the stop: the road ahead, the road behind, the stops left. */
-function placeBus(leg: TransitLeg, dep: Departure | null): Pick<MyBus, 'ahead' | 'stopsAway' | 'origin'> {
-  if (!dep?.vehicle) return {};
-  const bus: LngLat = [dep.vehicle.lng, dep.vehicle.lat];
+/** How late the ride runs by its live arrival (ms), 0 when unknown. */
+function delayOf(leg: TransitLeg, dep: Departure | null): number {
+  if (!dep) return 0;
+  const d = Date.parse(dep.time) - Date.parse(leg.scheduledStart || leg.start);
+  return Number.isFinite(d) ? d : 0;
+}
+
+/**
+ * Where your bus is on its way to the stop: the road ahead, the road behind, the stops left.
+ * With a fix from the feed it is drawn there and then keeps driving along its road between
+ * fixes; without one (no live position yet, or none for this line) it is placed on its road by
+ * the timetable, shifted by its live delay, and drawn lighter. Hidden only when neither is known.
+ */
+function placeBus(leg: TransitLeg, dep: Departure | null, fresh = true): Pick<MyBus, 'ahead' | 'stopsAway' | 'origin'> {
   const stop: LngLat = [leg.from.lng, leg.from.lat];
-  busTrail = addToTrail(busTrail, bus);
-  const path = busPathToStop(busTrip, bus, stop);
-  const ahead = path ? path.ahead : [bus, stop];
-  drawBus(map, { leg, dep, ahead: path && !path.ahead.length ? [] : ahead, past: path ? path.past : busTrail, origin: path?.origin }, transitNav.peek()?.now);
-  return { ahead, stopsAway: path?.stopsAway ?? null, origin: path?.origin };
+  const now = Date.now();
+  const eta = dep?.time ?? leg.start;
+  if (dep?.vehicle) {
+    const bus: LngLat = [dep.vehicle.lng, dep.vehicle.lat];
+    if (fresh || busFix?.dep !== dep || !busFix.path) {
+      if (fresh) busTrail = addToTrail(busTrail, bus);
+      const at = dep.vehicle.at ? Date.parse(dep.vehicle.at) : now;
+      busFix = { leg, dep, path: busPathToStop(busTrip, bus, stop), fixAt: Number.isFinite(at) ? Math.min(at, now) : now };
+    }
+    const path = busFix.path;
+    // On its own road: it drives on from the fix toward you. Off it (or no road): where it was seen.
+    const moved = path && path.ahead.length >= 2 ? busAheadAt(path.ahead, busFix.fixAt, Date.parse(eta), now) : null;
+    const ahead = moved ? moved.rest : path ? path.ahead : [bus, stop];
+    drawBus(
+      map,
+      { leg, dep, at: moved?.at ?? bus, eta, ahead: path && !path.ahead.length ? [] : ahead, past: path ? (moved ? [...path.past, moved.at] : path.past) : busTrail, origin: path?.origin },
+      transitNav.peek()?.now,
+    );
+    return { ahead, stopsAway: path?.stopsAway ?? null, origin: path?.origin };
+  }
+  busFix = { leg, dep, path: null, fixAt: now };
+  const guess = tripPositionAt(busTrip, now, delayOf(leg, dep));
+  const path = guess && busPathToStop(busTrip, guess, stop);
+  if (!guess || !path || !path.ahead.length) {
+    hideBus(map);
+    return {};
+  }
+  drawBus(map, { leg, dep, at: guess, estimate: true, eta, ahead: path.ahead, past: path.past, origin: path.origin }, transitNav.peek()?.now);
+  return { ahead: path.ahead, stopsAway: path.stopsAway, origin: path.origin };
+}
+
+/** Once a second: your bus rolls on along its road between the feed's answers. */
+function driveBus() {
+  const s = transitNav.peek();
+  if (!busFix || !s || s.simulate || document.visibilityState === 'hidden') return;
+  placeBus(busFix.leg, busFix.dep, false);
 }
 
 /** Watch the bus of the next ride while walking to it or waiting for it; stop once aboard. */
@@ -130,14 +179,18 @@ function syncBusWatch(s: TransitNav) {
   if (idx < 0 || s.simulate || !fetchDepartures) return;
   const leg = s.it.legs[idx];
   const ac = new AbortController();
-  // The bus's own road (once per ride): where it comes from and the way it takes to you.
+  // The bus's own road (once per ride): where it comes from and the way it takes to you. Until
+  // the feed answers, the timetable already puts the bus on that road.
   if (leg.tripId && fetchTrip) {
     fetchTrip(leg.tripId, ac.signal)
       .then((trip) => {
         if (ac.signal.aborted || busWatch?.leg !== idx) return;
         busTrip = trip;
         const cur = transitNav.peek();
-        if (cur?.bus?.leg === idx && cur.bus.dep) transitNav.value = { ...cur, bus: { ...cur.bus, ...placeBus(cur.it.legs[idx], cur.bus.dep) } };
+        if (!cur) return;
+        const dep = cur.bus?.leg === idx ? cur.bus.dep : null;
+        const placed = placeBus(cur.it.legs[idx], dep);
+        if (cur.bus?.leg === idx) transitNav.value = { ...cur, bus: { ...cur.bus, ...placed } };
       })
       .catch(() => {
         /* no path: a straight line to the stop and the trail it leaves */
@@ -149,7 +202,6 @@ function syncBusWatch(s: TransitNav) {
     // The live time re-times the ride, so "leave now" and "bus in 2 min" follow the real bus.
     const it = dep ? applyLiveDeparture(cur.it, idx, dep) : cur.it;
     const next: TransitNav = { ...cur, it, bus: { leg: idx, dep, seenAt: Date.now(), ...placeBus(it.legs[idx], dep) } };
-    if (!dep?.vehicle) hideBus(map);
     transitNav.value = next;
     const p = here(next);
     // Recount the minutes from the new time now, and move the frame around you, the stop and
@@ -162,6 +214,7 @@ function syncBusWatch(s: TransitNav) {
         if (c && q) camera(c, q, 700, true);
       }, 1400);
   });
+  driftTimer = setInterval(driveBus, 1000);
   busWatch = {
     leg: idx,
     stop: () => {
@@ -226,7 +279,7 @@ function onPosition(pos: LngLat, now: number) {
   const next = raise(alerts, { ...s, state, now });
   transitNav.value = next;
   syncBusWatch(next);
-  retimeBus(next.bus?.dep, now);
+  retimeBus(next.bus?.dep?.time, now);
   draw(next, pos);
   camera(next, pos);
 }

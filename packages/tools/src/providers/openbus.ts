@@ -92,22 +92,48 @@ export async function openBusVehicles(ctx: ToolContext, bbox: BBox, now = Date.n
     order_by: 'recorded_at_time desc',
     limit: '2000',
   });
-  const rows = await getJson<StrideVehicleLocation[]>(ctx, `${base}/siri_vehicle_locations/list?${q}`, {}, 'openbus', 15000);
+  const rows = await getJson<StrideVehicleLocation[]>(ctx, `${base}/siri_vehicle_locations/list?${q}`, {}, 'openbus', 12000);
   const list = Array.isArray(rows) ? rows : [];
   const refs = [...new Set(list.map((r) => r.siri_route__line_ref).filter((x): x is number => typeof x === 'number'))];
-  let routes: StrideGtfsRoute[] = [];
-  if (refs.length) {
-    const day = israelDate(now);
-    // Line numbers are nice to have: without them we still show the buses.
-    routes = await Promise.all(
-      chunks(refs, 150).map((part) =>
-        getJson<StrideGtfsRoute[]>(ctx, `${base}/gtfs_routes/list?${new URLSearchParams({ line_refs: part.join(','), date_from: day, date_to: day, limit: '1000' })}`, {}, 'openbus', 15000).catch(
-          () => [] as StrideGtfsRoute[],
+  return strideVehicles(list, await strideRoutesFor(ctx, base, refs, now), now);
+}
+
+/**
+ * The day's GTFS routes of these lines, remembered for the day: a line's number and destination
+ * don't change, so each refresh asks only for lines not seen yet (usually none) instead of
+ * waiting for a second Stride query every time.
+ */
+const routeCache = new Map<string, Map<number, StrideGtfsRoute | null>>();
+
+async function strideRoutesFor(ctx: ToolContext, base: string, refs: number[], now: number): Promise<StrideGtfsRoute[]> {
+  const day = israelDate(now);
+  if (!routeCache.has(day)) {
+    routeCache.clear();
+    routeCache.set(day, new Map());
+  }
+  const known = routeCache.get(day)!;
+  const missing = refs.filter((r) => !known.has(r));
+  if (missing.length) {
+    // Line numbers are nice to have: without them we still show the buses (and ask again next time).
+    await Promise.all(
+      chunks(missing, 150).map((part) =>
+        getJson<StrideGtfsRoute[]>(ctx, `${base}/gtfs_routes/list?${new URLSearchParams({ line_refs: part.join(','), date_from: day, date_to: day, limit: '1000' })}`, {}, 'openbus', 8000).then(
+          (rs) => {
+            for (const ref of part) if (!known.has(ref)) known.set(ref, null);
+            for (const r of Array.isArray(rs) ? rs : []) if (!known.get(r.line_ref)) known.set(r.line_ref, r);
+            return true;
+          },
+          () => false,
         ),
       ),
-    ).then((x) => x.flat());
+    );
   }
-  return strideVehicles(list, routes, now);
+  return refs.map((r) => known.get(r)).filter((r): r is StrideGtfsRoute => !!r);
+}
+
+/** Forgets the remembered routes (tests). */
+export function clearStrideRoutes(): void {
+  routeCache.clear();
 }
 
 function chunks<T>(a: T[], n: number): T[][] {

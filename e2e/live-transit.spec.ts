@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { stubCurlbus, stubNetwork } from './stubs.ts';
 import { curlbusNearby, curlbusVisits } from './curlbus-fixture.ts';
+import { strideLocations, strideRoutes } from './vehicles-fixture.ts';
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page);
@@ -60,6 +61,33 @@ test('live transit: GPS buses and a moving tram appear when turned on, and a bus
   await expect(page.getByText('דן', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'עקבו אחרי הרכב' }).click();
   await expect(page.getByRole('button', { name: 'מפסיקים לעקוב' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('live transit: a slow GPS feed does not hold the map back, and the GPS buses replace the estimates when they come', async ({ page }) => {
+  test.setTimeout(90_000);
+  // Open Bus answers only when the test lets it, like a slow Stride.
+  let release: () => void = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('https://open-bus-stride-api.hasadna.org.il/**', async (r) => {
+    const path = new URL(r.request().url()).pathname;
+    const cors = { 'access-control-allow-origin': '*' };
+    if (path === '/siri_vehicle_locations/list') {
+      await held;
+      return r.fulfill({ json: strideLocations(), headers: cors });
+    }
+    if (path === '/gtfs_routes/list') return r.fulfill({ json: strideRoutes(), headers: cors });
+    return r.fulfill({ status: 404, body: '', headers: cors });
+  });
+  await page.goto('./#15/32.076/34.7805');
+  await page.getByRole('button', { name: 'תפריט' }).click();
+  await page.getByRole('button', { name: 'תחבורה ציבורית בזמן אמת' }).click();
+  // The light rail from Transitous shows without waiting for Open Bus.
+  await expect.poll(() => vehicles(page), { timeout: 10_000 }).toContain('R');
+  // Open Bus still quiet after a few seconds: Transitous's timetable bus stands in.
+  await expect.poll(() => vehicles(page), { timeout: 10_000 }).toEqual(['5', 'R']);
+  // The GPS buses arrive and take the estimate's place.
+  release();
+  await expect.poll(() => vehicles(page), { timeout: 15_000 }).toEqual(['18', '25', 'R']);
 });
 
 test('live transit is off at launch, even for someone who had it on, and the map button turns it off', async ({ page }) => {

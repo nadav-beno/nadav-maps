@@ -1,7 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { GeoJSONSource, Map as MapLibreMap, MapGeoJSONFeature } from 'maplibre-gl';
-import { formatClock, formatDeparture, vehicleEndsAt, vehiclePositionAt, type BBox, type Departure, type LiveVehicle } from '@nm/core';
+import { bboxInside, formatClock, formatDeparture, glide, GLIDE_MS, mergeLiveVehicles, vehicleEndsAt, vehiclePositionAt, type BBox, type Departure, type LiveVehicle, type LngLat } from '@nm/core';
 import { back, Icon, immersive, LineChip, lineColors, liveTransit, open, region, toast, TRANSIT_LABEL, viewStack, type ViewProps } from '@nm/core/app';
 import { tools, transitVehiclesTool, type LiveVehicles } from '@nm/tools';
 
@@ -9,7 +9,13 @@ import { tools, transitVehiclesTool, type LiveVehicles } from '@nm/tools';
  * Live public transport on the map, only when asked for (`liveTransit`): buses that report their GPS
  * position (Israel, Open Bus), and elsewhere vehicles moved along their path from live or
  * timetable stop times (Transitous). Refreshed every 20 s while the page is visible; computed
- * vehicles move every second in between.
+ * vehicles move every second in between, and a bus glides to its new fix instead of jumping.
+ *
+ * Fast to show: the two feeds are asked separately, so GPS buses appear as soon as Open Bus
+ * answers without waiting for Transitous (or the other way round). A slow request is never
+ * thrown away by the next refresh or a small pan: it finishes, and one more follows if needed.
+ * The area asked for is wider than the screen, so panning a little needs no new request. What was
+ * seen last stays in memory, so turning live transit off and on again shows it at once.
  */
 
 export const LIVE_MIN_ZOOM = 12;
@@ -74,10 +80,38 @@ const following = signal(false);
 let map: MapLibreMap;
 let timer: ReturnType<typeof setInterval> | undefined;
 let tick: ReturnType<typeof setInterval> | undefined;
-let ac: AbortController | null = null;
 let failedOnce = false;
 /** The pinned bus whose card turned live transit on by itself (off again when it closes). */
 let autoOn: string | null = null;
+
+/** True until the first answer since live transit was turned on (the map button shows it). */
+export const liveLoading = signal(false);
+
+/**
+ * Each feed on its own: what it last answered, for which area and when, and the request on its
+ * way. GPS buses come from Open Bus, everything else (and buses elsewhere) from Transitous.
+ */
+type Feed = 'openbus' | 'transitous';
+const FEEDS: Feed[] = ['openbus', 'transitous'];
+interface FeedState {
+  list: LiveVehicle[] | null;
+  box: BBox | null;
+  at: number;
+  failed: boolean;
+  /** The request on its way, and whether another is wanted once it is back. */
+  busy: AbortController | null;
+  again: boolean;
+}
+const feeds: Record<Feed, FeedState> = {
+  openbus: { list: null, box: null, at: 0, failed: false, busy: null, again: false },
+  transitous: { list: null, box: null, at: 0, failed: false, busy: null, again: false },
+};
+/** When the current wait for GPS buses started (computed buses stand in if it takes too long). */
+let gpsWaitSince = 0;
+/** How long Transitous's buses wait for the GPS ones before they stand in for them. */
+const GPS_GRACE_MS = 4000;
+/** Kept from an earlier session of the layer and shown at once when it is turned on again. */
+const KEEP_MS = 3 * 60_000;
 
 /**
  * Shown when asked for, but not while navigating (or in another full-screen mode): then the only
@@ -85,39 +119,109 @@ let autoOn: string | null = null;
  */
 const on = () => liveTransit.peek() && !immersive.peek();
 
-/** The visible map, padded a little so vehicles entering the screen are already there. Null when too wide. */
-function viewBox(): BBox | null {
+/** The visible map, padded by `pad` of its size on each side. Null when too wide to show vehicles. */
+function viewBox(pad = 0.15): BBox | null {
   if (map.getZoom() < LIVE_MIN_ZOOM) return null;
   const b = map.getBounds();
-  const padX = (b.getEast() - b.getWest()) * 0.15;
-  const padY = (b.getNorth() - b.getSouth()) * 0.15;
+  const padX = (b.getEast() - b.getWest()) * pad;
+  const padY = (b.getNorth() - b.getSouth()) * pad;
   const box: BBox = [b.getWest() - padX, b.getSouth() - padY, b.getEast() + padX, b.getNorth() + padY];
-  if (box[2] - box[0] > 1 || box[3] - box[1] > 1) return null;
+  if (box[2] - box[0] > 1 || box[3] - box[1] > 1) return pad > 0.15 ? viewBox(0.15) : null;
   return box;
 }
 
-async function load() {
+/** Whether this region has GPS buses at all (else Transitous's buses are the only ones). */
+function gpsRegion(): boolean {
+  return region.peek().busPositions === 'open-bus';
+}
+
+/** The vehicles to draw from what each feed said last. */
+function merge() {
+  const gps = feeds.openbus.list;
+  const waited = gpsWaitSince > 0 && Date.now() - gpsWaitSince > GPS_GRACE_MS;
+  // GPS buses when we have them; Transitous's buses stand in where GPS failed or is slow.
+  const useGps = gpsRegion() && (gps !== null || !(feeds.openbus.failed || waited));
+  liveVehicles.value = mergeLiveVehicles(useGps ? (gps ?? []) : null, feeds.transitous.list);
+  liveSources.value = FEEDS.filter((f) => feeds[f].list !== null && (f === 'transitous' || useGps));
+  if (gps !== null || feeds.transitous.list !== null) liveLoading.value = false;
+  render();
+}
+
+/** Asks one feed for the area around the map, unless what it has still covers it and is fresh. */
+async function loadFeed(feed: Feed, force: boolean) {
+  const st = feeds[feed];
+  const view = viewBox();
+  if (!view) return;
+  if (!force && st.box && bboxInside(view, st.box) && Date.now() - st.at < REFRESH_MS) return;
+  // One request at a time: a slow one is not thrown away by the next refresh or pan.
+  if (st.busy) {
+    st.again = true;
+    return;
+  }
+  const box = viewBox(0.5) ?? view;
+  const mine = (st.busy = new AbortController());
+  st.again = false;
+  if (feed === 'openbus' && !st.list) gpsWaitSince = Date.now();
+  try {
+    const res = await tools().call(transitVehiclesTool, { bbox: box, zoom: map.getZoom(), sources: [feed] }, { signal: mine.signal, cache: false });
+    if (mine.signal.aborted || !on()) return;
+    // Outside the GPS region Open Bus has nothing: that is an answer, not a failure.
+    st.list = res.vehicles;
+    st.box = box;
+    st.at = Date.now();
+    st.failed = false;
+    failedOnce = false;
+    if (feed === 'openbus') gpsWaitSince = 0;
+  } catch {
+    if (mine.signal.aborted) return;
+    st.failed = true;
+    if (feed === 'openbus') gpsWaitSince = 0;
+    // Only when nothing at all could be shown.
+    if (FEEDS.every((f) => feeds[f].failed || (f === 'openbus' && !gpsRegion())) && !failedOnce) {
+      toast('לא הצלחנו לטעון תחבורה ציבורית בזמן אמת כרגע.');
+      failedOnce = true;
+    }
+  } finally {
+    if (st.busy === mine) st.busy = null;
+  }
+  if (!on()) return;
+  if (!FEEDS.some((f) => feeds[f].busy)) liveLoading.value = false;
+  merge();
+  if (st.again) void loadFeed(feed, false);
+}
+
+function load(force = false) {
   if (!on() || document.visibilityState !== 'visible') return;
-  const box = viewBox();
-  if (!box) {
+  if (!viewBox()) {
     liveVehicles.value = [];
+    liveLoading.value = false;
     render();
     return;
   }
-  ac?.abort();
-  const mine = (ac = new AbortController());
-  try {
-    const res = await tools().call(transitVehiclesTool, { bbox: box, zoom: map.getZoom() }, { signal: mine.signal });
-    if (mine.signal.aborted || !on()) return;
-    liveVehicles.value = res.vehicles;
-    liveSources.value = res.sources;
-    failedOnce = false;
-    render();
-  } catch {
-    if (mine.signal.aborted) return;
-    if (!failedOnce) toast('לא הצלחנו לטעון תחבורה ציבורית בזמן אמת כרגע.');
-    failedOnce = true;
+  if (gpsRegion()) void loadFeed('openbus', force);
+  else feeds.openbus.list = null;
+  void loadFeed('transitous', force);
+  // Transitous's buses stand in if GPS is slow: look again once the grace time is over.
+  if (gpsRegion() && !feeds.openbus.list) setTimeout(() => on() && merge(), GPS_GRACE_MS + 50);
+}
+
+/**
+ * Where each reported bus is drawn: it glides from where it was drawn to its new fix (the
+ * same bus id), so an update moves it instead of making it jump.
+ */
+const drawn = new Map<string, { from?: LngLat; to: LngLat; t0: number; pos: LngLat }>();
+let gliding = false;
+
+function gpsPosition(v: LiveVehicle, now: number): LngLat {
+  const to: LngLat = [v.lng, v.lat];
+  let d = drawn.get(v.id);
+  if (!d || d.to[0] !== to[0] || d.to[1] !== to[1]) {
+    d = { from: d?.pos, to, t0: now, pos: d?.pos ?? to };
+    drawn.set(v.id, d);
   }
+  d.pos = glide(d.from, d.to, now - d.t0);
+  if (now - d.t0 < GLIDE_MS && d.from) gliding = true;
+  return d.pos;
 }
 
 /** Positions now: GPS fixes as reported, computed vehicles moved along their legs. */
@@ -125,7 +229,10 @@ function positions(now: number) {
   const out: { v: LiveVehicle; lng: number; lat: number; bearing?: number }[] = [];
   for (const v of allVehicles()) {
     if (!v.legs?.length) {
-      out.push({ v, lng: v.lng, lat: v.lat, bearing: v.bearing });
+      // A fix kept from a while ago that no answer has renewed: the bus has moved on.
+      if (v.source === 'gps' && v.id !== pinned.peek()?.id && now - Date.parse(v.at) > 7 * 60_000) continue;
+      const [lng, lat] = gpsPosition(v, now);
+      out.push({ v, lng, lat, bearing: v.bearing });
       continue;
     }
     // A trip that ended a minute ago has left the map.
@@ -217,7 +324,20 @@ function removeLayers(m: MapLibreMap) {
 function render() {
   if (!map.getSource(SRC)) return;
   const now = Date.now();
+  gliding = false;
   (map.getSource(SRC) as GeoJSONSource | undefined)?.setData(collection(now));
+  // Buses gliding to a new fix: draw the glide's frames until they are there.
+  if (gliding && typeof requestAnimationFrame === 'function' && !frameQueued) {
+    frameQueued = true;
+    requestAnimationFrame(() => {
+      frameQueued = false;
+      if (on()) render();
+    });
+  }
+  if (drawn.size > 4 * liveVehicles.peek().length + 50) {
+    const ids = new Set(allVehicles().map((v) => v.id));
+    for (const k of [...drawn.keys()]) if (!ids.has(k)) drawn.delete(k);
+  }
   const id = selected.peek();
   if (id && following.peek()) {
     const p = positions(now).find((x) => x.v.id === id);
@@ -225,20 +345,29 @@ function render() {
   }
 }
 
+let frameQueued = false;
 let debounce: ReturnType<typeof setTimeout> | undefined;
 const onMove = () => {
   clearTimeout(debounce);
-  debounce = setTimeout(() => void load(), 400);
+  debounce = setTimeout(() => load(), 250);
 };
-const onVisible = () => document.visibilityState === 'visible' && void load();
+const onVisible = () => document.visibilityState === 'visible' && load(true);
 
 function start() {
   if (map.isStyleLoaded()) addLayers(map);
   map.on('moveend', onMove);
   document.addEventListener('visibilitychange', onVisible);
-  timer = setInterval(() => void load(), REFRESH_MS);
+  timer = setInterval(() => load(true), REFRESH_MS);
   tick = setInterval(render, TICK_MS);
-  void load();
+  failedOnce = false;
+  // What was seen a moment ago shows at once while the fresh answer is on its way.
+  const now = Date.now();
+  for (const f of FEEDS) if (now - feeds[f].at > KEEP_MS) Object.assign(feeds[f], { list: null, box: null, at: 0 });
+  for (const f of FEEDS) feeds[f].failed = false;
+  gpsWaitSince = 0;
+  liveLoading.value = !FEEDS.some((f) => feeds[f].list?.length);
+  merge();
+  load(true);
 }
 
 function stop() {
@@ -246,8 +375,15 @@ function stop() {
   document.removeEventListener('visibilitychange', onVisible);
   clearInterval(timer);
   clearInterval(tick);
-  ac?.abort();
+  clearTimeout(debounce);
+  for (const f of FEEDS) {
+    feeds[f].busy?.abort();
+    feeds[f].busy = null;
+    feeds[f].again = false;
+  }
   liveVehicles.value = [];
+  liveLoading.value = false;
+  drawn.clear();
   if (map.getStyle()) removeLayers(map);
 }
 
@@ -445,7 +581,7 @@ export function hideLiveTransit() {
 export function LiveTransitButton() {
   if (!liveTransit.value || immersive.value) return null;
   return (
-    <button class="ctrl live-ctrl transit-live-ctrl on" aria-label="הסתרת תחבורה בזמן אמת" title="הסתרת תחבורה בזמן אמת" aria-pressed="true" onClick={hideLiveTransit}>
+    <button class={`ctrl live-ctrl transit-live-ctrl on${liveLoading.value ? ' loading' : ''}`} aria-busy={liveLoading.value} aria-label="הסתרת תחבורה בזמן אמת" title="הסתרת תחבורה בזמן אמת" aria-pressed="true" onClick={hideLiveTransit}>
       <Icon name="directions_bus" />
     </button>
   );
