@@ -28,6 +28,7 @@ mode_of_travel route alt_route tune event filter_list dark_mode light_mode langu
 keyboard undo
 traffic car_crash warning foggy rainy ac_unit air flood block
 speed height flight_land flight_takeoff radar timer
+key logout code
 anchor sailing explore
 timeline calendar_month upload_file delete_sweep
 school shield sports_esports pause help replay workspace_premium military_tech rocket_launch
